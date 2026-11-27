@@ -1,0 +1,6 @@
+# Videos to make from this recitation (see README.md for every option).
+# An empty list makes one video of the whole recitation.
+videos:
+  - verses: 83-88
+  - verses: 89-91
+  - verses: 92-98

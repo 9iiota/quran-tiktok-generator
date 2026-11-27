@@ -1,0 +1,7 @@
+# Videos to make from this recitation (see README.md for every option).
+# An empty list makes one video of the whole recitation.
+videos:
+  - verses: 17-25
+    end_offset: -0.4
+  - verses: 26-34
+    end_offset: -0.3

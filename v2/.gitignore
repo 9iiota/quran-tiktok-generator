@@ -1,0 +1,20 @@
+# Rendered videos and caches
+output/
+.cache/
+.venv/
+__pycache__/
+
+# The repository-wide .gitignore ignores *.json; the bundled chapter data is needed.
+!qtg/data/*.json
+
+# Media (large; keep them out of git like v1 does)
+*.mp3
+*.wav
+*.mp4
+*.mov
+*.MOV
+*.m4a
+*.pkf
+
+# Taskbar shortcuts contain paths for this computer only
+shortcuts/*.lnk
