@@ -1,0 +1,7 @@
+# Videos to make from this recitation (see README.md for every option).
+# An empty list makes one video of the whole recitation.
+audio: 'audio - Copy.mp3'
+videos:
+  - verses: 1-8
+    end_offset: -0.4
+  - verses: 9-12
