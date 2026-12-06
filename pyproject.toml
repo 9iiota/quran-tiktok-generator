@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qtg"
+version = "2.0.0"
+description = "Make vertical Qur'an recitation videos (TikTok, Reels, Shorts) with Arabic text, translation and background footage"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+    "moviepy==1.0.3",
+    "numpy",
+    "pillow",
+    "pyyaml",
+    "rapidfuzz",
+    "requests",
+    "colorama",
+    "flask",
+    "pywebview",
+]
+
+[project.optional-dependencies]
+# 'qtg harvest': cutting background clips out of long videos
+harvest = [
+    "opencv-python",
+    "onnxruntime-directml; sys_platform == 'win32'",
+    "onnxruntime; sys_platform != 'win32'",
+]
+dev = ["pytest"]
+
+[project.scripts]
+qtg = "qtg.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/9iiota/quranic-tiktoks-generator"
+
+# The app reads its data (assets/, settings.yaml) from the folder it was cloned
+# to, so install it from a clone with 'pip install -e .', not from PyPI.
+[tool.setuptools.packages.find]
+include = ["qtg*"]
+
+[tool.setuptools.package-data]
+qtg = ["data/*.json", "gui/static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
