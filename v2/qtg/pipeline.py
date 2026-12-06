@@ -360,6 +360,14 @@ def made_info(settings: Settings, recitation: Recitation, spec: VideoSpec, accou
     }
 
 
+def video_duration(recitation: Recitation, spec: VideoSpec, account: Account) -> float:
+    """How long a video will be, in seconds (without making it)."""
+    lines, boundaries = recitation.lines, recitation.boundaries
+    duration = audio_duration(recitation.audio_path) if len(boundaries) == len(lines) else None
+    return build_timeline(lines, boundaries, spec, spec.resolved_timing(account.timing),
+                          duration).duration
+
+
 def output_path(settings: Settings, recitation: Recitation, spec: VideoSpec, account: Account) -> Path:
     stamp = datetime.now().strftime("%Y-%m-%d %H.%M.%S")
     name = (f"{recitation.chapter.name} ({recitation.chapter.number}.{spec.verses_label}) - "

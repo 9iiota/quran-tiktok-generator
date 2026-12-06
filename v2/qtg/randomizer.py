@@ -2,7 +2,7 @@
 
 Every video listed in a videos.yaml (or the whole recitation, when there is no
 list) is a candidate. A history file counts how often each video was made per
-account. A video's chance is divided by `repeat_penalty` (default 4) for every
+account. A video's chance is multiplied by `repeat_chance` (default 0.25) for every
 time it was made more often than the least-made videos, so videos that were
 never made are by far the most likely and over time everything gets made about
 equally often (in simulations counts stay within 2-3 of each other).
@@ -120,12 +120,13 @@ class History:
 
 
 def weights(pool: list[Candidate], history: History, account: str,
-            repeat_penalty: float = 4.0) -> list[float]:
+            repeat_chance: float = 0.25) -> list[float]:
     """Each video's relative chance; 0 for videos set to "never"."""
     counts = [history.count(account, c.key) for c in pool]
     allowed = [n for n, c in zip(counts, pool) if not history.is_never(c.key)]
     lowest = min(allowed, default=0)
-    return [0.0 if history.is_never(c.key) else repeat_penalty ** -(n - lowest)
+    # 0 ** 0 == 1: with repeat_chance 0 only the least-made videos can be picked.
+    return [0.0 if history.is_never(c.key) else repeat_chance ** (n - lowest)
             for n, c in zip(counts, pool)]
 
 
@@ -135,11 +136,11 @@ def allowed(pool: list[Candidate], history: History) -> list[Candidate]:
 
 
 def pick(pool: list[Candidate], history: History, account: str,
-         rng: Optional[random.Random] = None, repeat_penalty: float = 4.0) -> Candidate:
+         rng: Optional[random.Random] = None, repeat_chance: float = 0.25) -> Candidate:
     if not pool:
         raise ValueError("There are no videos to pick from")
     pool = allowed(pool, history)
     if not pool:
         raise ValueError("Every matching video is set to 'never pick'")
     rng = rng or random.Random()
-    return rng.choices(pool, weights=weights(pool, history, account, repeat_penalty), k=1)[0]
+    return rng.choices(pool, weights=weights(pool, history, account, repeat_chance), k=1)[0]

@@ -26,10 +26,12 @@ upload:
   caption: "{surah} ({chapter}:{verses}) - {reciter}"
   caption_without_reciter: "{surah} ({chapter}:{verses})"   # for Unknown reciters
 
-# 'make --random': every extra time a video was made (per account) makes it this
-# many times less likely to be picked than the least-made videos.
+# 'make --random': how likely a video that was made one more time (per account)
+# is to be picked, compared with the least-made videos, in percent.
+# 25 = 4x less likely; 0 = a video only comes up again once every other video has
+# been made as often; 100 = the history is ignored.
 random:
-  repeat_penalty: 4
+  repeat_chance: 0
 
 # 'python -m qtg harvest': finding background clips in a movie (see README).
 harvest:
@@ -72,7 +74,7 @@ defaults:
     fps: null                    # null = use the background footage's fps (max 60)
     background_mode: video       # video = moving footage, image = one still frame per line
     clip_speed: 1.0              # playback speed of the background footage
-    min_clip_duration: 1.25      # shortest piece of footage shown, in seconds
+    min_clip_duration: 3         # shortest piece of footage shown, in seconds
     allow_duplicate_clips: false # false = no clip is reused until all clips have been used
     allow_mirrored_clips: true   # randomly mirror footage horizontally
     cut_on_lines: false          # true = new footage at every line; false = footage runs on

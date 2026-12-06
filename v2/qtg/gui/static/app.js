@@ -165,7 +165,7 @@ function render() {
   const view = $("#view");
   view.scrollTop = 0;
   ({ make: renderMake, library: renderLibrary, stats: renderStats, videos: renderVideos, clips: renderClips,
-     settings: renderSettings })[S.view](view);
+     folders: renderFolders, settings: renderSettings })[S.view](view);
 }
 
 /* ------------------------------------------------------------------ make */
@@ -216,6 +216,7 @@ function renderMake(view) {
           <div class="search">${ICON.search}<input class="input" id="r-words" placeholder="Only from… (e.g. luhaidan)" value="${esc(S.random.words)}"></div>
           <label class="toggle" style="margin-top:8px"><input type="checkbox" id="r-notrack" ${S.random.noTrack ? "checked" : ""}><span class="track"></span>
             <span class="label">Don't track<small>Equal chances for every video, nothing counted</small></span></label>
+          ${bgRowMarkup(S.make.bg ? "only videos short enough" : "")}
           <button class="btn big" id="b-random" style="width:100%;margin-top:10px">${ICON.dice} Make a random video</button>
         </div>
       </div>
@@ -274,14 +275,57 @@ function renderMake(view) {
 
   renderSummary(recitation, video);
 
+  wireBgRow($(".random-card", view));
   $("#r-words").addEventListener("input", (e) => { S.random.words = e.target.value; });
   $("#r-notrack").addEventListener("change", (e) => { S.random.noTrack = e.target.checked; });
   $("#b-random").addEventListener("click", (e) => attempt(async () => {
     const job = await api("/api/make", { body: { random: true, words: S.random.words, no_track: S.random.noTrack,
-      account: S.account, continuous: m.continuous, preview: m.preview, keep_duration: m.keepDuration } });
+      account: S.account, continuous: m.continuous, preview: m.preview, keep_duration: m.keepDuration, ...bgParams() } });
     toast(`Random pick: ${job.title}`, "good");
     pollJobs();
   }, e.currentTarget));
+}
+
+/* "Background video, this time only": one file as the whole background of the
+   next video(s) made here, chosen or random. Not saved in videos.yaml. Shown in
+   the summary and in "Surprise me"; both edit the same S.make.bg. */
+function bgRowMarkup(note = "") {
+  const m = S.make;
+  return `<div class="field-label" style="margin-top:12px">Background video, this time only${note ? ` <span>${note}</span>` : ""}</div>
+    <div class="row bg-row">
+      <input class="input" data-bg placeholder="Random clips" value="${esc(m.bg || "")}" title="One video as the whole background, played from the start second. Not saved in videos.yaml.">
+      <button class="btn small" data-bg-pick>Browse</button>
+      ${m.bg ? `<input class="input bg-start" data-bg-start type="number" min="0" step="0.1" value="${esc(m.bgStart ?? 0)}" title="Seconds into the background video to start">
+      <button class="icon-btn" data-bg-clear title="Back to random clips">×</button>` : ""}
+    </div>`;
+}
+
+function wireBgRow(root) {
+  const m = S.make, input = $("[data-bg]", root);
+  if (!input) return;
+  input.addEventListener("change", (e) => { m.bg = e.target.value.trim().replace(/^"|"$/g, ""); render(); });
+  $("[data-bg-pick]", root).addEventListener("click", (e) => attempt(async () => {
+    const res = await api("/api/make/pick-background", { body: {} });
+    if (res.path) { m.bg = res.path; render(); }
+  }, e.currentTarget));
+  const start = $("[data-bg-start]", root);
+  if (start) start.addEventListener("change", (e) => { m.bgStart = e.target.value; render(); });
+  const clear = $("[data-bg-clear]", root);
+  if (clear) clear.addEventListener("click", () => { m.bg = ""; m.bgStart = 0; render(); });
+}
+
+function bgParams() {
+  const m = S.make;
+  return m.bg ? { background: m.bg, background_start: +m.bgStart || 0 } : {};
+}
+
+/* Open a recitation's folder in Explorer, or one of its files in its own app
+   (chapter.csv in Excel, Markers.csv, the audio in Audition...). */
+function openRecitation(rid, what = "folder", button) {
+  return attempt(async () => {
+    const res = await api("/api/recitation/open", { body: { r: rid, what } });
+    toast(`Opened ${res.path.split(/[\\/]/).pop()}`, "good");
+  }, button);
 }
 
 /* The footage of a made video only fits that same recitation and cut. */
@@ -311,11 +355,13 @@ function renderSummary(recitation, video) {
       <div class="surah-ar">${esc(recitation.arabic_name)}</div>
       <div class="surah">${esc(recitation.surah)}</div>
       <div class="verses">${verses ? `${recitation.chapter}:${esc(verses)}` : "choose a video"}${video && video.name && !m.verses ? ` · ${esc(video.name)}` : ""}</div>
-      <div class="reciter">${esc(recitation.reciter)}</div>
+      <div class="reciter">${esc(recitation.reciter)}
+        <button class="link-btn" id="o-folder" title="Open this recitation's folder in Explorer">${ICON.folder} Open folder</button></div>
       ${recitation.ready ? "" : `<div class="callout" style="margin-top:14px">${recitation.has_lines ? "This recitation has no markers yet." : "This is a new folder: its text hasn't been fetched yet."}</div>`}
       <div class="divider"></div>
       ${toggles}
       <div class="row"><input class="input" id="o-verses" placeholder="Other verses, e.g. 5-9" value="${esc(m.verses)}"></div>
+      ${bgRowMarkup()}
       ${reuseApplies(m) ? `<label class="toggle reuse"><input type="checkbox" id="o-reuse" ${m.reuse.on ? "checked" : ""}><span class="track"></span>
         <span class="label">Reuse that video's footage<small>Same clips at the same moments; off = new random footage</small></span></label>` : ""}
       <div class="actions">
@@ -334,6 +380,9 @@ function renderSummary(recitation, video) {
   if (reuseBox) reuseBox.addEventListener("change", (e) => { m.reuse.on = e.target.checked; });
   const versesInput = $("#o-verses");
   if (versesInput) versesInput.addEventListener("change", (e) => { m.verses = e.target.value.trim(); render(); });
+  wireBgRow(box);
+  const folder = $("#o-folder");
+  if (folder) folder.addEventListener("click", (e) => openRecitation(recitation.id, "folder", e.currentTarget));
   const setup = $("#b-setup");
   if (setup) setup.addEventListener("click", () => { S.lib.rid = m.rid; S.lib.detail = null; go("library"); });
   const make = $("#b-make");
@@ -341,6 +390,7 @@ function renderSummary(recitation, video) {
     const body = { rid: m.rid, account: S.account, continuous: m.continuous, preview: m.preview, keep_duration: m.keepDuration };
     if (m.verses) body.verses = m.verses; else body.video = m.video;
     if (reuseApplies(m) && m.reuse.on) body.plan = m.reuse.path;
+    else Object.assign(body, bgParams());
     const job = await api("/api/make", { body });
     toast(`Making ${job.title}`, "good");
     pollJobs();
@@ -385,8 +435,11 @@ function drawDock() {
       ${j.status === "done" ? `<div class="actions"><button class="btn primary small" data-act="review">${ICON.play} Review</button>
         <button class="btn small" data-act="upload">${ICON.upload} Upload</button></div>` : ""}
       ${j.status === "stopped" ? `<div class="error" style="color:var(--amber)">${esc(j.error || (j.log || []).slice(-1)[0] || "Stopped")}</div>
-        <div class="actions"><button class="btn small" data-act="setup">Open in library</button></div>` : ""}
-      ${j.status === "failed" ? `<div class="error">${esc(j.error)}</div>` : ""}
+        <div class="actions"><button class="btn small" data-act="setup">Open in library</button>
+          <button class="btn small" data-act="folder">${ICON.folder} Folder</button></div>` : ""}
+      ${j.status === "failed" ? `<div class="error">${esc(j.error)}</div>
+        ${j.params && j.params.rid ? `<div class="actions"><button class="btn small" data-act="setup">Open in library</button>
+          <button class="btn small" data-act="folder">${ICON.folder} Folder</button></div>` : ""}` : ""}
       ${j.status === "cancelled" ? `<div class="job-stage"><span>Cancelled · nothing was saved</span></div>` : ""}
     </div>`).join("");
   $$("#dock .job").forEach((card) => {
@@ -397,6 +450,7 @@ function drawDock() {
       if (act === "review") openReview({ path: job.video, caption: job.caption, title: job.title, job });
       if (act === "upload") uploadVideo(job.video, e.currentTarget, job);
       if (act === "setup") { S.lib.rid = job.params.rid; S.lib.detail = null; go("library"); }
+      if (act === "folder") openRecitation(job.params.rid, "folder", b);
       if (act === "cancel") attempt(async () => { await api(`/api/jobs/${job.id}/cancel`, { body: {} }); pollJobs(); }, b);
     }));
   });
@@ -629,6 +683,15 @@ function drawDetail() {
         <h2>${esc(d.folder)}</h2><div class="meta">${esc(d.reciter)} · ${esc(d.audio || "no audio file!")}</div></div>
       ${ready ? `<button class="btn" id="d-make">${ICON.play} Make</button>` : ""}
     </div>
+    <div class="file-bar">
+      <span class="lbl">Files</span>
+      <button class="btn small" data-open="folder" title="Open the folder in Explorer">${ICON.folder} Folder</button>
+      ${d.has_lines ? `<button class="btn small ghost" data-open="lines" title="Open chapter.csv in its own app">chapter.csv</button>` : ""}
+      ${d.has_markers ? `<button class="btn small ghost" data-open="markers" title="Open the markers (timestamps)">Markers.csv</button>` : ""}
+      ${d.audio ? `<button class="btn small ghost" data-open="audio" title="Open the audio, e.g. in Audition to add markers">Audio</button>` : ""}
+      <span class="grow"></span>
+      <button class="btn small ghost" id="d-reload" title="Read the files again after changing them outside the app">${ICON.again} Reload files</button>
+    </div>
     <div class="tabs">
       ${["lines", "videos", "check"].map((t) => `<button data-tab="${t}" class="${S.lib.tab === t ? "active" : ""}">${{ lines: "Lines & markers", videos: "Videos", check: "Check" }[t]}</button>`).join("")}
     </div>
@@ -638,6 +701,14 @@ function drawDetail() {
     if (b.dataset.tab !== "lines" && S.lib.dirty) setDetail(S.lib.detail);
     S.lib.tab = b.dataset.tab; drawDetail();
   }));
+  $$("[data-open]", box).forEach((b) => b.addEventListener("click", () => openRecitation(d.id, b.dataset.open, b)));
+  $("#d-reload").addEventListener("click", (e) => {
+    if (S.lib.dirty && !confirm("Discard your unsaved line changes and read the files again?")) return;
+    attempt(async () => {
+      setDetail(await api(`/api/recitation?r=${enc(d.id)}`));
+      await loadLibrary(); drawDetail(); toast("Files read again", "good");
+    }, e.currentTarget);
+  });
   const make = $("#d-make");
   if (make) make.addEventListener("click", () => {
     S.make.reciter = d.reciter; S.make.rid = d.id; S.make.video = libItem && libItem.videos.length ? 0 : null; S.make.verses = "";
@@ -1651,13 +1722,115 @@ async function renderSettings(view) {
   S.settingsDraft = S.settingsDraft || {};
   view.innerHTML = `<div class="view-head rise"><div><h1>Settings</h1></div>
     <p>Global settings from settings.yaml. Changes apply to new videos right away; an account that sets its own value keeps it.</p>
-    <div class="spacer"></div><button class="btn" id="set-reset-all">${ICON.again} Reset all to defaults</button></div>
-    <div id="set-body"><div class="empty"><span class="spin" style="display:inline-block"></span></div></div>
+    <div class="spacer"></div>
+    <button class="btn ghost" id="set-export" title="Save a copy of settings.yaml somewhere">Export…</button>
+    <button class="btn ghost" id="set-import" title="Load the settings of an exported file (review, then Save)">Import…</button>
+    <button class="btn ghost" id="set-make-defaults" title="Reset (one setting or all) will go back to the values saved now">Make these the defaults</button>
+    <button class="btn" id="set-reset-all">${ICON.again} Reset all to defaults</button></div>
+    <div class="set-layout">
+      <div id="set-body"><div class="empty"><span class="spin" style="display:inline-block"></span></div></div>
+      <aside class="panel set-preview rise" id="set-preview">
+        <div class="panel-head"><h3>Text preview</h3><span class="count" id="pv-where"></span></div>
+        <div class="pv-frame"><img id="pv-img" alt=""><div class="pv-busy hidden" id="pv-busy"><span class="spin"></span></div></div>
+        <div class="pv-search"><div class="search">${ICON.search}<input class="input" id="pv-query"
+          placeholder="Verse, e.g. 2:255 · maryam 93 · luhaidan baqarah" value="${esc((S.preview && S.preview.query) || "")}"></div>
+          <button class="icon-btn ${S.preview && S.preview.query ? "" : "hidden"}" id="pv-clear" title="Back to the longest lines">${ICON.close}</button></div>
+        <div class="pv-controls">
+          <button class="btn small" id="pv-prev" title="A longer line">‹</button>
+          <span id="pv-rank" class="grow"></span>
+          <button class="btn small" id="pv-next" title="A shorter line">›</button>
+          <button class="btn small ghost" id="pv-random">Random line</button>
+        </div>
+        <p class="set-help">One frame for <b>${esc(S.account)}</b> with the settings on this page, saved or not. It starts at the longest line in your library: if that fits, everything fits.</p>
+      </aside>
+    </div>
     <div class="save-bar hidden" id="set-bar"><span id="set-count"></span><span class="grow"></span>
       <button class="btn ghost" id="set-discard">Discard</button><button class="btn primary" id="set-save">Save settings</button></div>`;
   const sections = await api("/api/settings");
   drawSettings(sections);
   loadClipLengths();
+  S.preview = S.preview || { pick: "longest", index: 0, query: "" };
+  const searching = () => S.preview.query && S.preview.pick === "search";
+  $("#pv-prev").onclick = () => {
+    if (!searching()) S.preview.pick = "longest";
+    S.preview.index = searching() ? S.preview.index - 1 : Math.max(0, S.preview.index - 1); loadPreview();
+  };
+  $("#pv-next").onclick = () => { if (!searching()) S.preview.pick = "longest"; S.preview.index += 1; loadPreview(); };
+  $("#pv-random").onclick = () => { S.preview.pick = "random"; loadPreview(); };
+  const query = $("#pv-query");
+  const search = () => {
+    S.preview.query = query.value.trim();
+    S.preview.pick = S.preview.query ? "search" : "longest"; S.preview.index = 0;
+    $("#pv-clear").classList.toggle("hidden", !S.preview.query);
+    loadPreview();
+  };
+  query.addEventListener("keydown", (e) => { if (e.key === "Enter") search(); });
+  query.addEventListener("change", search);
+  $("#pv-clear").onclick = () => { query.value = ""; search(); };
+  $("#set-export").onclick = (e) => attempt(async () => {
+    const res = await api("/api/settings/export", { body: {} });
+    if (res.path) toast(`Settings exported to ${res.path}`, "good");
+  }, e.currentTarget);
+  $("#set-import").onclick = (e) => attempt(async () => {
+    const res = await api("/api/settings/import", { body: {} });
+    if (!res.path) return;
+    const n = Object.keys(res.changes).length;
+    if (res.problems.length) toast(`Skipped: ${res.problems.join(" · ")}`, "bad");
+    if (!n) { toast("Those settings are the same as yours: nothing to change"); return; }
+    Object.assign(S.settingsDraft, res.changes);
+    drawSettings(await api("/api/settings"));
+    schedulePreview();
+    toast(`${n} setting${n === 1 ? "" : "s"} loaded from ${res.path.split(/[\\/]/).pop()} · review and press Save settings`, "good");
+  }, e.currentTarget);
+  $("#set-make-defaults").onclick = (e) => {
+    if (Object.keys(S.settingsDraft).length) { toast("Save or discard your changes first", "bad"); return; }
+    if (!confirm("Make the current settings the defaults? 'Reset to default' will then go back to these values.")) return;
+    attempt(async () => {
+      const res = await api("/api/settings/make-defaults", { body: {} });
+      drawSettings(res.sections);
+      toast("The current settings are now the defaults (settings.defaults.yaml)", "good");
+    }, e.currentTarget);
+  };
+  loadPreview();
+}
+
+/* The text preview: one frame rendered by the server with the draft settings. */
+let previewTimer = null, previewSeq = 0;
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(loadPreview, 700);
+}
+async function loadPreview() {
+  const img = $("#pv-img");
+  if (!img) return;
+  const seq = ++previewSeq;
+  $("#pv-busy").classList.remove("hidden");
+  try {
+    const searching = S.preview.pick === "search" && S.preview.query;
+    const res = await api("/api/settings/preview", { body: { changes: S.settingsDraft, account: S.account,
+                                                              pick: S.preview.pick, index: S.preview.index,
+                                                              query: searching ? S.preview.query : "" } });
+    if (seq !== previewSeq || !$("#pv-img")) return;
+    img.src = res.image;
+    $("#pv-where").textContent = res.where;
+    if (res.matches != null) S.preview.index = ((S.preview.index % res.matches) + res.matches) % res.matches;
+    $("#pv-rank").textContent = res.matches != null ? `${S.preview.index + 1} of ${res.matches} match${res.matches === 1 ? "" : "es"}`
+      : S.preview.pick === "random" ? "random line"
+      : `${S.preview.index === 0 ? "longest" : `${S.preview.index + 1}. longest`} of ${res.count.toLocaleString()} lines`;
+  } catch (error) {
+    if (seq === previewSeq && $("#pv-where")) $("#pv-where").textContent = error.message;
+  } finally {
+    if (seq === previewSeq && $("#pv-busy")) $("#pv-busy").classList.add("hidden");
+  }
+}
+
+/* Colours are stored as "rgb(r, g, b)" or [r, g, b]; the colour picker wants #rrggbb. */
+function colorToHex(value) {
+  if (value == null || value === "") return "";
+  const parts = Array.isArray(value) ? value : String(value).match(/\d+/g);
+  if (String(value).startsWith("#")) return String(value);
+  if (!parts || parts.length < 3) return "";
+  return "#" + parts.slice(0, 3).map((n) => Math.max(0, Math.min(255, +n)).toString(16).padStart(2, "0")).join("");
 }
 
 /* How many clips are usable at the minimum clip length being typed. */
@@ -1707,12 +1880,19 @@ function drawSettings(sections) {
   const isDefault = (item) => {
     const v = value(item), d = item.default;
     if (v == null || d == null) return v == null && d == null;
+    if (item.kind === "color") return colorToHex(v) === colorToHex(d);
     return typeof d === "number" ? Number(v) === d : String(v) === String(d);
   };
   const field = (item) => {
     const v = value(item), id = `set-${item.key.replace(/\./g, "-")}`;
     if (item.kind === "bool") {
       return `<label class="toggle"><input type="checkbox" id="${id}" data-key="${esc(item.key)}" ${v ? "checked" : ""}><span class="track"></span></label>`;
+    }
+    if (item.kind === "color") {
+      const hex = colorToHex(v);
+      return `<div class="set-color ${hex ? "" : "empty"}"><input type="color" id="${id}" data-key="${esc(item.key)}" value="${hex || "#ffffff"}">
+        <span class="hex">${hex || esc(item.null_label)}</span>
+        ${item.nullable && hex ? `<button class="icon-btn" data-clear="${esc(item.key)}" title="Use the ${esc(item.null_label)}">${ICON.close}</button>` : ""}</div>`;
     }
     if (item.kind === "choice") {
       return `<select class="select" id="${id}" data-key="${esc(item.key)}">${item.choices.map((c) =>
@@ -1735,7 +1915,7 @@ function drawSettings(sections) {
             ${item.overridden_by.length ? `<small class="override">Overridden by: ${item.overridden_by.map(esc).join(", ")}</small>` : ""}</div>
           <div class="set-field">${field(item)}
             ${item.has_default ? `<button class="icon-btn set-reset ${isDefault(item) ? "hidden" : ""}" data-reset="${esc(item.key)}"
-              title="Reset to default: ${esc(item.default == null ? item.null_label : item.default)}${item.unit && item.default != null ? " " + esc(item.unit) : ""}">${ICON.again}</button>` : ""}</div>
+              title="Reset to default: ${esc(item.default == null ? item.null_label : item.kind === "color" ? colorToHex(item.default) : item.default)}${item.unit && item.default != null ? " " + esc(item.unit) : ""}">${ICON.again}</button>` : ""}</div>
         </div>`).join("")}
     </div>`).join("")}</div>`;
 
@@ -1748,7 +1928,16 @@ function drawSettings(sections) {
     const reset = $(".set-reset", row);
     if (reset) reset.classList.toggle("hidden", isDefault(item));
   };
+  const textKey = (key) => key.startsWith("defaults.text.") || key.startsWith("themes.") || key === "defaults.theme";
+  const drawColor = (item) => {
+    const el = $(`[data-key="${CSS.escape(item.key)}"]`), box = el.closest(".set-color");
+    const hex = item.key in draft ? colorToHex(draft[item.key]) : colorToHex(item.value);
+    box.classList.toggle("empty", !hex);
+    $(".hex", box).textContent = hex || item.null_label;
+  };
+  let previewKeys = false;
   const update = () => {
+    if (previewKeys) { schedulePreview(); previewKeys = false; }
     drawUsable();
     const n = Object.keys(draft).length;
     $("#set-bar").classList.toggle("hidden", !n);
@@ -1759,16 +1948,27 @@ function drawSettings(sections) {
     let v = el.type === "checkbox" ? el.checked : el.value;
     if ((item.kind === "float" || item.kind === "int") && v !== "") v = Number(v);
     if (v === "" && item.nullable) v = null;
+    if (item.kind === "color" && colorToHex(item.value) === v) v = item.value;  // unchanged
     setDraft(item, v);
+    if (item.kind === "color") drawColor(item);
+    if (textKey(item.key)) previewKeys = true;
     update();
   }));
   // Reset puts the default in the form; Save writes it (Discard undoes it).
   const showValue = (item) => {
     const el = $(`[data-key="${CSS.escape(item.key)}"]`);
     const v = item.default;
-    if (el.type === "checkbox") el.checked = !!v; else el.value = v == null ? "" : v;
+    if (el.type === "checkbox") el.checked = !!v;
+    else if (item.kind === "color") el.value = colorToHex(v) || "#ffffff";
+    else el.value = v == null ? "" : v;
     setDraft(item, v);
+    if (item.kind === "color") drawColor(item);
+    if (textKey(item.key)) previewKeys = true;
   };
+  $$("#set-body [data-clear]").forEach((b) => b.addEventListener("click", () => {
+    const item = items[b.dataset.clear];
+    setDraft(item, null); drawColor(item); b.remove(); previewKeys = true; update();
+  }));
   $$("#set-body [data-reset]").forEach((b) => b.addEventListener("click", () => { showValue(items[b.dataset.reset]); update(); }));
   $("#set-reset-all").onclick = () => {
     const off = Object.values(items).filter((i) => i.has_default && !isDefault(i));
@@ -1777,7 +1977,7 @@ function drawSettings(sections) {
     update();
     toast(`${off.length} setting${off.length === 1 ? "" : "s"} set back to the default · press Save settings to keep`, "good");
   };
-  $("#set-discard").onclick = () => { S.settingsDraft = {}; drawSettings(sections); };
+  $("#set-discard").onclick = () => { S.settingsDraft = {}; drawSettings(sections); schedulePreview(); };
   $("#set-save").onclick = (e) => attempt(async () => {
     const res = await api("/api/settings", { body: { changes: draft } });
     S.settingsDraft = {};
@@ -1786,6 +1986,186 @@ function drawSettings(sections) {
     drawSettings(res.sections);
   }, e.currentTarget);
   update();
+}
+
+/* ------------------------------------------------------------------ clip folders */
+
+S.folders = { id: store.get("clipFolder", null), filter: "all", data: null, list: null };
+
+async function renderFolders(view) {
+  const f = S.folders;
+  view.innerHTML = `
+    <div class="view-head rise">
+      <div><h1>Clip <em>folders</em></h1></div>
+      <p>Every background clip, folder by folder. Click a clip to disable it: it stays in the folder but is never used as footage. Click it again to use it again.</p>
+    </div>
+    <div class="cf-layout">
+      <div class="panel cf-list rise"><div class="panel-head"><h3>Folders</h3><span class="count" id="cf-count"></span></div><div class="list" id="cf-folders"></div></div>
+      <div class="panel cf-main rise" id="cf-main"><div class="empty"><span class="spin" style="display:inline-block"></span></div></div>
+    </div>`;
+  f.list = await api("/api/clip-folders");
+  if (!f.list.some((x) => x.id === f.id)) f.id = (f.list.find((x) => x.accounts.length) || f.list[0] || {}).id || null;
+  drawFolderList();
+  loadFolder();
+}
+
+function drawFolderList() {
+  const f = S.folders;
+  $("#cf-count").textContent = f.list.length;
+  $("#cf-folders").innerHTML = f.list.map((x) => `
+    <button class="item ${x.id === f.id ? "active" : ""}" data-id="${esc(x.id)}">
+      <span class="main-text"><span class="title">${esc(x.name)}</span>
+        <span class="meta">${x.total} clip${x.total === 1 ? "" : "s"}${x.disabled ? ` · <b class="cf-off">${x.disabled} disabled</b>` : ""}${x.accounts.length ? ` · ${x.accounts.map(esc).join(", ")}` : " · no account uses it"}</span></span>
+    </button>`).join("") || `<div class="empty">No clip folders yet.</div>`;
+  $$("#cf-folders .item").forEach((b) => b.addEventListener("click", () => {
+    S.folders.id = b.dataset.id; store.set("clipFolder", b.dataset.id); drawFolderList(); loadFolder();
+  }));
+}
+
+async function loadFolder() {
+  const f = S.folders;
+  if (!f.id) { $("#cf-main").innerHTML = `<div class="empty">No clip folder selected.</div>`; return; }
+  f.data = null;
+  $("#cf-main").innerHTML = `<div class="empty"><span class="spin" style="display:inline-block"></span></div>`;
+  const data = await api(`/api/clip-folder?f=${enc(f.id)}`);
+  if (data.id !== f.id) return;
+  f.data = data;
+  drawFolder();
+}
+
+function drawFolder() {
+  const f = S.folders, d = f.data, main = $("#cf-main");
+  const off = d.clips.filter((c) => c.disabled).length;
+  const shown = d.clips.map((c, i) => ({ c, i })).filter(({ c }) => f.filter === "all" || (f.filter === "off") === c.disabled);
+  main.innerHTML = `
+    <div class="panel-head"><h3>${esc(d.name)}</h3>
+      <span class="count">${d.clips.length - off} in use${off ? ` · ${off} disabled` : ""}</span></div>
+    <div class="toolbar cf-toolbar">
+      <div class="seg">${[["all", "All"], ["on", "In use"], ["off", "Disabled"]].map(([k, l]) =>
+        `<button class="${f.filter === k ? "active" : ""}" data-filter="${k}">${l}</button>`).join("")}</div>
+      <span class="grow"></span>
+      <button class="btn small ghost" id="cf-open">${ICON.folder} Open folder</button>
+    </div>
+    <div class="cf-grid" id="cf-grid">${shown.map(({ c, i }) => `
+      <div class="cf-card ${c.disabled ? "off" : ""}" data-i="${i}">
+        <div class="cf-frame"><img loading="lazy" decoding="async" alt="" src="${clipUrl(d, c, true)}">
+          <span class="cf-badge">Disabled</span>
+          <button class="cf-zoom" data-zoom title="Watch full size">${ICON.expand}</button></div>
+        <div class="cf-info"><span class="cf-name">${esc(c.name)}</span><span>${c.duration ? `${c.duration.toFixed(1)}s` : ""}</span></div>
+      </div>`).join("") || `<div class="empty">${f.filter === "off" ? "No disabled clips in this folder." : "No clips here."}</div>`}</div>
+    <div class="cf-hint">Click a clip to disable it (or use it again) · hover to play · ${ICON.expand} or double-click for full size</div>`;
+  $$("[data-filter]", main).forEach((b) => b.addEventListener("click", () => { f.filter = b.dataset.filter; drawFolder(); }));
+  $("#cf-open").addEventListener("click", (e) => attempt(() => api("/api/clip-folder/open", { body: { f: d.id } }), e.currentTarget));
+  // Stills in the grid; one video at a time, only on the card under the mouse
+  // (hundreds of <video>s make the browser drop and reload them while scrolling).
+  $$(".cf-card", main).forEach((card) => {
+    const i = +card.dataset.i, clip = d.clips[i];
+    let timer = null;
+    card.addEventListener("mouseenter", () => { timer = setTimeout(() => hoverPlay(card, clipUrl(d, clip)), 220); });
+    card.addEventListener("mouseleave", () => { clearTimeout(timer); hoverStop(card); });
+    card.addEventListener("click", (e) => {
+      if (e.target.closest("[data-zoom]")) { openFolderClip(i); return; }
+      if (e.detail > 1) return;  // part of a double-click
+      clearTimeout(card.clickTimer);
+      card.clickTimer = setTimeout(() => toggleClip(i), 230);
+    });
+    card.addEventListener("dblclick", () => { clearTimeout(card.clickTimer); openFolderClip(i); });
+  });
+}
+
+function clipUrl(d, clip, thumb = false) {
+  return `/media/${thumb ? "clip-thumb" : "clip"}?f=${enc(d.id)}&name=${enc(clip.name)}`;
+}
+
+function hoverPlay(card, src) {
+  hoverStop(document);
+  const video = document.createElement("video");
+  Object.assign(video, { muted: true, loop: true, playsInline: true, autoplay: true, src });
+  video.className = "cf-hover";
+  video.addEventListener("playing", () => video.classList.add("on"));
+  $(".cf-frame", card).appendChild(video);
+}
+
+function hoverStop(root) {
+  $$(".cf-hover", root).forEach((v) => { v.pause(); v.removeAttribute("src"); v.load(); v.remove(); });
+}
+
+/* Disable a clip or use it again, and update every place that shows it. */
+async function toggleClip(i) {
+  const f = S.folders, d = f.data, clip = d.clips[i];
+  return attempt(async () => {
+    const res = await api("/api/clip-folder/disable", { body: { f: d.id, names: [clip.name], disabled: !clip.disabled } });
+    d.clips.forEach((c) => { c.disabled = res.clips.find((r) => r.name === c.name).disabled; });
+    const n = d.clips.filter((c) => c.disabled).length;
+    const card = $(`#cf-grid .cf-card[data-i="${i}"]`);
+    if (card) card.classList.toggle("off", clip.disabled);
+    if (f.filter !== "all" && !$("#modal .cf-zoombox")) drawFolder();
+    const count = $("#cf-main .panel-head .count");
+    if (count) count.textContent = `${d.clips.length - n} in use${n ? ` · ${n} disabled` : ""}`;
+    const item = f.list.find((x) => x.id === d.id); if (item) { item.disabled = n; drawFolderList(); }
+    toast(`${clip.name} ${clip.disabled ? "disabled" : "back in use"}`, "good");
+  });
+}
+
+/* A clip full size, with browsing and the same disable switch. */
+function openFolderClip(i) {
+  const f = S.folders, d = f.data, modal = $("#modal");
+  hoverStop(document);
+  const order = d.clips.map((c, n) => n).filter((n) => f.filter === "all" || (f.filter === "off") === d.clips[n].disabled);
+  let pos = Math.max(order.indexOf(i), 0);
+  const show = () => {
+    const clip = d.clips[order[pos]];
+    modal.innerHTML = `
+      <div class="overlay">
+        <div class="cf-zoombox ${clip.disabled ? "off" : ""}">
+          <div class="zoom-head">
+            <span><b>${esc(clip.name)}</b> · ${pos + 1} of ${order.length}${clip.duration ? ` · ${clip.duration.toFixed(1)}s` : ""}</span>
+            <span class="keys">← → browse · D disable · Esc close</span>
+            <button class="icon-btn" id="z-close" title="Close (Esc)">${ICON.close}</button>
+          </div>
+          <div class="cf-zoomframe"><video controls autoplay loop muted playsinline src="${clipUrl(d, clip)}"></video>
+            <span class="cf-badge">Disabled</span></div>
+          <div class="zoom-bar">
+            <button class="btn" id="z-prev">← Previous</button>
+            <button class="btn ${clip.disabled ? "primary" : ""}" id="z-toggle">${clip.disabled ? "Use this clip again" : "Disable this clip"}</button>
+            <button class="btn" id="z-next">Next →</button>
+          </div>
+        </div>
+      </div>`;
+    $("#z-prev").addEventListener("click", () => go(-1));
+    $("#z-next").addEventListener("click", () => go(1));
+    $("#z-toggle").addEventListener("click", toggle);
+    $("#z-close").addEventListener("click", close);
+    $(".overlay", modal).addEventListener("click", (ev) => { if (ev.target.classList.contains("overlay")) close(); });
+  };
+  const stopVideo = () => { const v = $("video", modal); if (v) { v.pause(); v.removeAttribute("src"); v.load(); } };
+  const go = (step) => { stopVideo(); pos = (pos + step + order.length) % order.length; show(); };
+  const toggle = async () => {
+    await toggleClip(order[pos]);
+    const clip = d.clips[order[pos]], box = $(".cf-zoombox", modal), button = $("#z-toggle");
+    box.classList.toggle("off", clip.disabled);
+    button.textContent = clip.disabled ? "Use this clip again" : "Disable this clip";
+    button.classList.toggle("primary", clip.disabled);
+  };
+  const onKey = (ev) => {
+    if (ev.target instanceof Element && ev.target.matches("input, select, textarea")) return;
+    if (ev.key === "Escape") close();
+    else if (ev.key === "ArrowLeft") go(-1);
+    else if (ev.key === "ArrowRight") go(1);
+    else if (ev.key === "d" || ev.key === "D") toggle();
+    else return;
+    ev.preventDefault();
+  };
+  function close() {
+    document.removeEventListener("keydown", onKey);
+    stopVideo();
+    modal.innerHTML = "";
+    if (f.filter !== "all") drawFolder();
+    const card = $(`#cf-grid .cf-card[data-i="${order[pos]}"]`);
+    if (card) card.scrollIntoView({ block: "nearest" });
+  }
+  document.addEventListener("keydown", onKey);
+  show();
 }
 
 /* ------------------------------------------------------------------ go */

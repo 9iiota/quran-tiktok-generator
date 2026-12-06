@@ -52,7 +52,7 @@ def test_chance_drops_per_extra_time_made(setup):
     history.add("acc", pool[0].key)
     history.add("acc", pool[1].key)
     assert randomizer.weights(pool, history, "acc") == [1 / 16, 1 / 4, 1.0]
-    assert randomizer.weights(pool, history, "acc", repeat_penalty=2) == [0.25, 0.5, 1.0]
+    assert randomizer.weights(pool, history, "acc", repeat_chance=0.5) == [0.25, 0.5, 1.0]
     # Counts are per account and survive a reload.
     reloaded = randomizer.History(setup.history_file)
     assert reloaded.count("acc", pool[0].key) == 2
@@ -243,3 +243,29 @@ def test_count_command_never_and_allow(setup):
     key = "Reciter/Al-Fatihah (1.1-3) | 1-2"
     assert run("--never").is_never(key)
     assert not run("--allow").is_never(key)
+
+
+def test_zero_repeat_chance_waits_until_every_video_caught_up(setup):
+    pool = randomizer.candidates(Library(setup.recitations_dir).recitations(), setup.recitations_dir)
+    history = randomizer.History(setup.history_file)
+    history.record("acc", pool[0].key)  # made once; the other two never
+    assert randomizer.weights(pool, history, "acc", repeat_chance=0) == [0.0, 1.0, 1.0]
+    rng = random.Random(7)
+    assert all(randomizer.pick(pool, history, "acc", rng, repeat_chance=0).key != pool[0].key
+               for _ in range(300))
+    for candidate in pool[1:]:  # now every video was made once: all equal again
+        history.record("acc", candidate.key)
+    assert randomizer.weights(pool, history, "acc", repeat_chance=0) == [1.0, 1.0, 1.0]
+
+
+def test_strict_order_over_many_picks(setup):
+    """With 0 %, picks go round: nobody is made twice before everyone was made once."""
+    pool = [randomizer.Candidate(None, None, f"video {i}") for i in range(12)]
+    history = randomizer.History(setup.history_file)
+    rng = random.Random(2)
+    for _ in range(36):
+        choice = randomizer.pick(pool, history, "acc", rng, repeat_chance=0)
+        history.data.setdefault("acc", {})
+        history.data["acc"][choice.key] = history.count("acc", choice.key) + 1
+        counts = [history.count("acc", c.key) for c in pool]
+        assert max(counts) - min(counts) <= 1

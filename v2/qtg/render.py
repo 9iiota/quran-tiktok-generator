@@ -167,6 +167,50 @@ def _texts(job: RenderJob) -> list:
         return [f.result() for f in futures]
 
 
+@dataclass
+class SampleLine:
+    arabic: str
+    translation: str
+    verse_label: str
+    reciter: str
+
+
+def preview_frame(account: Account, sample: SampleLine, output: Path,
+                  background: Optional[Path] = None, at: float = 1.0) -> Path:
+    """One frame of a video with these text settings, as a PNG: to check that the
+    texts fit and where they sit without making a whole video."""
+    from moviepy.editor import ColorClip, CompositeVideoClip, VideoFileClip
+
+    size = account.video.size
+    text = account.text
+    color = account.theme.text_color
+    sources: list = []
+    try:
+        layers = []
+        if background is not None:
+            clip = VideoFileClip(str(background), audio=False)
+            sources.append(clip)
+            layers.append(_cover(clip.subclip(min(at, max(clip.duration - 0.1, 0))), size, 0.5, 0.5)
+                          .set_start(0).set_duration(1))
+        else:
+            layers.append(ColorClip(size=size, color=(40, 44, 52), duration=1))
+        shadow = ColorClip(size=size, color=account.theme.shadow_color, duration=1)
+        layers.append(shadow.set_opacity(account.theme.shadow_opacity))
+        for value, style in ((sample.arabic, text.arabic), (sample.translation, text.translation),
+                             (sample.verse_label, text.verse_number), (sample.reciter, text.reciter)):
+            if style.enabled and value:
+                layers.append(_text_clip(value, style, color, size[0], 0, 1, 0))
+        output.parent.mkdir(parents=True, exist_ok=True)
+        CompositeVideoClip(layers, size=size).set_duration(1).save_frame(str(output), t=0.5)
+    finally:
+        for source in sources:
+            try:
+                source.close()
+            except Exception:  # noqa: BLE001
+                pass
+    return output
+
+
 def render(job: RenderJob, probe: ClipProbe) -> Path:
     from moviepy.editor import AudioFileClip, ColorClip, CompositeVideoClip
 

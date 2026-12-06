@@ -71,13 +71,13 @@ def test_bad_values_are_refused_and_nothing_is_written(copy, key, value, message
 
 def test_missing_settings_and_sections_are_added(copy):
     text = copy.read_text(encoding="utf-8")
-    text = text.replace("random:\n  repeat_penalty: 4\n", "")
+    text = text.replace("random:\n  repeat_chance: 25\n", "")
     text = text.replace("    clip_speed: 1.0              # playback speed of the background footage\n", "")
     copy.write_text(text, encoding="utf-8")
     settings = config.load(copy)
-    se.save({"repeat_penalty": "6", "clip_speed": "1.25"}, settings, copy)
+    se.save({"repeat_chance": "6", "clip_speed": "1.25"}, settings, copy)
     loaded = config.load(copy)
-    assert loaded.random_repeat_penalty == 6 and loaded.account(None).video.clip_speed == 1.25
+    assert loaded.random_repeat_chance == 6 and loaded.account(None).video.clip_speed == 1.25
 
 
 def test_accounts_that_override_a_default_are_reported(copy):
@@ -171,3 +171,82 @@ def test_usable_clip_counts(tmp_path, monkeypatch):
     assert rows == {a.as_posix(): 2, b.as_posix(): 2}  # slower footage lasts longer
     # measured once: the cache answers next time
     assert all(l is not None for m in clip_lengths.measure(settings, only_cached=True) for l in m["lengths"])
+
+
+@pytest.mark.parametrize("section, chance", [
+    ("random:\n  repeat_chance: 0\n", 0.0),
+    ("random:\n  repeat_penalty: 4\n", 25.0),  # older files keep working
+    ("random:\n  repeat_penalty: 2\n", 50.0),
+    ("", 25.0),  # not set: the default
+])
+def test_repeat_chance_from_settings_yaml(copy, section, chance):
+    import re
+    text = re.sub(r"random:\n  repeat_chance: [0-9.]+\n", section, copy.read_text(encoding="utf-8"))
+    copy.write_text(text, encoding="utf-8")
+    assert config.load(copy).random_repeat_chance == chance
+
+
+def test_repeat_chance_can_be_set_to_zero(copy):
+    settings = config.load(copy)
+    assert se.save({"repeat_chance": "0"}, settings, copy) == [("random.repeat_chance", 25, 0.0)]
+    assert config.load(copy).random_repeat_chance == 0
+    with pytest.raises(config.ConfigError, match="at most 100"):
+        se.save({"repeat_chance": "150"}, config.load(copy), copy)
+
+
+def test_text_styles_in_one_line_maps(copy):
+    before = copy.read_text(encoding="utf-8")
+    settings = config.load(copy)
+    se.save({"defaults.text.arabic.size": 38, "defaults.text.translation.color": "#ffcc00",
+             "themes.dark.shadow_color": "rgb(16, 32, 48)"}, settings, copy)
+    account = config.load(copy).account(None)
+    assert account.text.arabic.size == 38
+    assert account.text.translation.color == "rgb(255, 204, 0)"
+    assert account.theme.shadow_color == (16, 32, 48)
+    changed = changed_lines(before, copy.read_text(encoding="utf-8"))
+    assert len(changed) == 6  # three lines out, three in: nothing else touched
+    assert any(l.startswith("+     arabic:       {") for l in changed)  # alignment kept
+    # back to the theme colour: the key goes away again
+    se.save({"defaults.text.translation.color": None}, config.load(copy), copy)
+    assert "color" not in copy.read_text(encoding="utf-8").split("translation:")[-1].split("\n")[0]
+    with pytest.raises(config.ConfigError, match="colour"):
+        se.save({"defaults.text.arabic.color": "pink"}, config.load(copy), copy)
+
+
+def test_saved_defaults_are_what_reset_goes_back_to(copy):
+    settings = config.load(copy)
+    se.save({"min_clip_duration": 3, "defaults.text.arabic.size": 50}, settings, copy)
+    se.save_as_defaults(copy)  # these are the defaults now
+    settings = config.load(copy)
+    assert se.reset_changes(settings, None, copy) == {}
+    se.save({"min_clip_duration": 4, "defaults.text.arabic.size": 30}, settings, copy)
+    changes = se.reset_changes(config.load(copy), None, copy)
+    assert changes == {"defaults.video.min_clip_duration": 3, "defaults.text.arabic.size": 50}
+    items = {i["key"]: i for s in se.current_values(config.load(copy), copy) for i in s["settings"]}
+    assert items["defaults.text.arabic.size"]["default"] == 50
+    assert items["default_account"]["has_default"] is False
+
+
+def test_preview_settings_leave_the_file_alone(copy):
+    before = copy.read_text(encoding="utf-8")
+    draft = se.preview_settings({"defaults.text.arabic.size": 20}, config.load(copy), copy)
+    assert draft.account(None).text.arabic.size == 20
+    assert copy.read_text(encoding="utf-8") == before
+    assert not list(copy.parent.glob(".settings.preview*"))
+
+
+def test_import_takes_only_editor_settings_that_differ(copy, tmp_path):
+    other = tmp_path / "exported.yaml"
+    se.export_to(other, copy)
+    text = other.read_text(encoding="utf-8")
+    text = text.replace("min_clip_duration:", "min_clip_duration: 3 #", 1)
+    text = text.replace("size: 44", "size: 36", 1)
+    text = text.replace("paths:", "paths:\n  output: somewhere_else", 1)  # not an editor setting
+    other.write_text(text, encoding="utf-8")
+    changes, problems = se.import_changes(other, config.load(copy), copy)
+    assert changes == {"defaults.video.min_clip_duration": 3, "defaults.text.arabic.size": 36}
+    assert problems == []
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("defaults:\n  video:\n    clip_speed: fast\n", encoding="utf-8")
+    changes, problems = se.import_changes(bad, config.load(copy), copy)
+    assert changes == {} and "not a number" in problems[0]

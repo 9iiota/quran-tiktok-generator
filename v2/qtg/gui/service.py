@@ -407,6 +407,10 @@ class JobRunner:
         title = f"{recitation.chapter.name} {spec.verses_label} · {recitation.reciter}"
         if params.get("plan"):
             title += " · same footage"
+        elif params.get("background"):
+            background = one_off_background(params)
+            params = {**params, "background": str(background)}
+            title += f" · {background.name}"
         job = Job(id=uuid.uuid4().hex[:10], title=title, params=params, random_key=random_key,
                   count_key=random_key or listed_key(self.settings, recitation, spec))
         job.params = {**params, "rid": recitation_id(self.settings, recitation),
@@ -461,6 +465,10 @@ class JobRunner:
         account = settings.account(params.get("account"))
         if params.get("continuous"):
             spec = dataclasses.replace(spec, cut_on_lines=False)
+        if params.get("background") and not params.get("plan"):
+            spec = dataclasses.replace(spec, background=one_off_background(params),
+                                       background_start=float(params.get("background_start") or 0),
+                                       background_x=None, background_y=None)
 
         job.stage = "Checking files"
         ready, messages = pipeline.ensure_ready(settings, recitation)
@@ -526,6 +534,287 @@ def remove_partial_files(job: Job) -> None:
             job.log.append(f"Could not remove {path.name}: {error}")
 
 
+def one_off_background(params: dict) -> Path:
+    """A background video chosen for this one render only (not saved in videos.yaml)."""
+    path = Path(str(params["background"]).strip().strip('"')).expanduser()
+    if not path.is_file():
+        raise UserError(f"Background video not found: {path}")
+    try:
+        if float(params.get("background_start") or 0) < 0:
+            raise ValueError
+    except ValueError:
+        raise UserError("Background start must be a number of seconds, 0 or more") from None
+    return path.resolve()
+
+
+def fits_background(settings: config.Settings, pool: list, params: dict) -> list:
+    """The random candidates short enough for a one-off background video."""
+    background = one_off_background(params)
+    probe = pipeline.clip_probe(settings)
+    available = probe(background).duration - float(params.get("background_start") or 0)
+    probe.save()
+    account = settings.account(params.get("account"))
+    fitting = []
+    for candidate in pool:
+        try:
+            if pipeline.video_duration(candidate.recitation, candidate.spec, account) <= available:
+                fitting.append(candidate)
+        except Exception:  # noqa: BLE001 - a video that can't be timed isn't a candidate
+            continue
+    if not fitting:
+        raise UserError(f"No finished video is short enough for {background.name} "
+                        f"({max(available, 0):.0f}s from the start second)")
+    return fitting
+
+
+# ------------------------------------------------------------------ clip folders
+
+def clip_folder_paths(settings: config.Settings) -> dict[str, dict]:
+    """{id: {path, accounts}} of every clip folder: the folders in
+    assets/background_clips and any other folder an account uses."""
+    from ..clip_lengths import folders as used_folders
+
+    found: dict[Path, list[str]] = {}
+    root = settings.root / "assets" / "background_clips"
+    if root.is_dir():
+        for path in sorted(root.iterdir(), key=lambda p: p.name.lower()):
+            if path.is_dir() and not path.name.startswith(("_", ".")):
+                found.setdefault(path.resolve(), [])
+    for item in used_folders(settings):
+        found.setdefault(item["path"].resolve(), []).extend(item["accounts"])
+    result = {}
+    for path, accounts in found.items():
+        try:
+            key = path.relative_to(settings.root.resolve()).as_posix()
+        except ValueError:
+            key = path.as_posix()
+        result[key] = {"path": path, "accounts": accounts}
+    return result
+
+
+def clip_folder(settings: config.Settings, folder_id: str) -> Path:
+    known = clip_folder_paths(settings)
+    if folder_id not in known:
+        raise UserError(f"Unknown clip folder: {folder_id}")
+    path = known[folder_id]["path"]
+    if not path.is_dir():
+        raise UserError(f"{path} doesn't exist")
+    return path
+
+
+def clip_folders(settings: config.Settings) -> list[dict]:
+    from ..background import all_clips, disabled_clips
+
+    result = []
+    for key, item in clip_folder_paths(settings).items():
+        path = item["path"]
+        clips = all_clips(path) if path.is_dir() else []
+        disabled = disabled_clips(path) if path.is_dir() else set()
+        result.append({"id": key, "name": path.name, "accounts": item["accounts"], "total": len(clips),
+                       "disabled": sum(1 for c in clips if c.name.lower() in disabled),
+                       "missing": not path.is_dir()})
+    return result
+
+
+def clip_folder_detail(settings: config.Settings, folder_id: str) -> dict:
+    from ..background import all_clips, disabled_clips
+
+    path = clip_folder(settings, folder_id)
+    probe = pipeline.clip_probe(settings)
+    disabled = disabled_clips(path)
+    clips = [{"name": c.name, "disabled": c.name.lower() in disabled, "duration": probe.cached_duration(c)}
+             for c in all_clips(path)]
+    return {"id": folder_id, "name": path.name, "path": str(path), "clips": clips}
+
+
+def set_clips_disabled(settings: config.Settings, folder_id: str, names: list[str], disabled: bool) -> dict:
+    from ..background import all_clips, disabled_clips, set_disabled_clips
+
+    path = clip_folder(settings, folder_id)
+    existing = {c.name.lower(): c.name for c in all_clips(path)}
+    wanted = {n.lower() for n in names}
+    unknown = wanted - set(existing)
+    if unknown:
+        raise UserError(f"Not in this folder: {', '.join(sorted(unknown))}")
+    current = {n for n in disabled_clips(path) if n in existing}  # forget deleted files
+    names_now = (current | wanted) if disabled else (current - wanted)
+    enabled_left = len(existing) - len(names_now)
+    if disabled and enabled_left == 0:
+        raise UserError("That would disable every clip in this folder: at least one has to stay")
+    set_disabled_clips(path, {existing[n] for n in names_now})
+    return clip_folder_detail(settings, folder_id)
+
+
+def clip_file(settings: config.Settings, folder_id: str, name: str) -> Path:
+    from ..background import VIDEO_EXTENSIONS
+
+    path = clip_folder(settings, folder_id) / name
+    if Path(name).name != name or path.suffix.lower() not in VIDEO_EXTENSIONS or not path.is_file():
+        raise UserError(f"No clip {name}")
+    return path
+
+
+_thumb_slots = threading.BoundedSemaphore(3)  # ffmpeg thumbnails at once
+_thumb_locks: dict[str, threading.Lock] = {}
+_thumb_guard = threading.Lock()
+
+
+def clip_thumb(settings: config.Settings, folder_id: str, name: str) -> Path:
+    """A small still (JPEG) of a clip, made once with ffmpeg and cached."""
+    import hashlib
+    import subprocess
+
+    path = clip_file(settings, folder_id, name)
+    stat = path.stat()
+    key = hashlib.sha1(f"{path.resolve()}|{stat.st_size}|{stat.st_mtime}".encode("utf-8")).hexdigest()[:16]
+    target = settings.cache_dir / "clip-thumbs" / f"{key}.jpg"
+    if target.is_file():
+        return target
+    with _thumb_guard:
+        lock = _thumb_locks.setdefault(key, threading.Lock())
+    with lock, _thumb_slots:
+        if target.is_file():
+            return target
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temp = target.with_name(target.stem + ".tmp.jpg")
+        for at in ("0.5", "0"):  # a clip shorter than half a second: its first frame
+            result = subprocess.run(
+                ["ffmpeg", "-v", "error", "-y", "-ss", at, "-i", str(path), "-frames:v", "1",
+                 "-vf", "scale=320:-2", "-q:v", "5", str(temp)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if result.returncode == 0 and temp.is_file() and temp.stat().st_size:
+                temp.replace(target)
+                return target
+        temp.unlink(missing_ok=True)
+        raise UserError(f"No thumbnail for {name}: {result.stderr.strip()[-200:]}")
+
+
+RECITATION_FILES = {"folder": None, "lines": "chapter.csv", "videos": "videos.yaml"}
+
+
+def open_recitation(settings: config.Settings, rid: str, what: str = "folder") -> str:
+    """Open a recitation's folder in Explorer, or one of its files in its own app."""
+    import os
+
+    recitation = get_recitation(settings, rid)
+    if what == "folder":
+        target = recitation.folder
+    elif what == "audio":
+        target = recitation.audio_path
+    elif what == "markers":
+        target = next((recitation.folder / n for n in ("Markers.csv", "timestamps.csv")
+                       if (recitation.folder / n).is_file()), None)
+        if target is None:
+            raise UserError("This recitation has no Markers.csv yet")
+    elif what in RECITATION_FILES:
+        target = recitation.folder / RECITATION_FILES[what]
+        if not target.is_file():
+            raise UserError(f"{target.name} doesn't exist yet")
+    else:
+        raise UserError(f"Can't open '{what}'")
+    os.startfile(target)  # noqa: S606 - a local file or folder
+    return str(target)
+
+
+# ------------------------------------------------------------------ text preview
+
+_sample_cache: dict = {}
+
+
+def sample_lines(settings: config.Settings, language: str) -> list[dict]:
+    """Every line in the library (for the text preview), longest Arabic first."""
+    key = (str(settings.recitations_dir), language)
+    if key in _sample_cache and time.time() - _sample_cache[key][0] < 300:
+        return _sample_cache[key][1]
+    result = []
+    for recitation in Library(settings.recitations_dir).recitations():
+        try:
+            lines = recitation.lines
+        except Exception:  # noqa: BLE001 - unfinished folders just have no samples
+            continue
+        for line in lines:
+            if line.arabic:
+                result.append({"rid": recitation_id(settings, recitation), "arabic": line.arabic,
+                               "translation": line.translations.get(language, ""),
+                               "verse": f"{recitation.chapter.number}:{line.verse}",
+                               "chapter": recitation.chapter.number, "verse_number": line.verse,
+                               "reciter": recitation.display_reciter or recitation.reciter,
+                               "line": line.number,
+                               "where": f"{recitation.chapter.name} {line.verse} · {recitation.reciter}",
+                               "search": "".join(ch for ch in f"{recitation.chapter.name} {recitation.reciter} "
+                                                 f"{recitation.folder.name}".lower() if ch.isalnum())})
+    result.sort(key=lambda r: len(r["arabic"]), reverse=True)
+    _sample_cache[key] = (time.time(), result)
+    return result
+
+
+def match_samples(samples: list[dict], query: str) -> list[dict]:
+    """Lines matching a search like "2:255", "maryam 93", "luhaidan kahf" or "93".
+
+    "chapter:verse" (or chapter.verse) picks that verse; a bare number is a verse
+    number; other words must all appear in the surah or reciter name.
+    """
+    import re
+
+    def norm(text: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", text.lower())
+
+    words = query.lower().replace(",", " ").split()
+    result = samples
+    for word in words:
+        verse_ref = re.fullmatch(r"(\d+)[:.](\d+)", word)
+        if verse_ref:
+            chapter, verse = int(verse_ref.group(1)), int(verse_ref.group(2))
+            result = [s for s in result if s["chapter"] == chapter and s["verse_number"] == verse]
+        elif word.isdigit():
+            result = [s for s in result if s["verse_number"] == int(word)]
+        elif norm(word):
+            result = [s for s in result if norm(word) in s["search"]]
+    # in reading order: by recitation, then verse, then line
+    return sorted(result, key=lambda s: (s["rid"], s["verse_number"], s["line"]))
+
+
+def text_preview(settings: config.Settings, changes: dict, account_name: Optional[str],
+                 pick: str = "longest", index: int = 0, query: str = "") -> tuple[Path, dict]:
+    """A PNG of one frame with the (unsaved) text settings, and which line it shows."""
+    import random as _random
+    import tempfile
+
+    from .. import settings_editor
+    from ..background import find_clips
+    from ..render import SampleLine, preview_frame
+
+    draft = settings_editor.preview_settings(changes, settings, settings.file)
+    account = draft.account(account_name)
+    samples = sample_lines(settings, account.language)
+    if not samples:
+        sample = {"arabic": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ", "translation": "In the name of Allah, "
+                  "the Entirely Merciful, the Especially Merciful.", "chapter": 1, "verse_number": 1,
+                  "reciter": "Reciter", "where": "example"}
+    matches = None
+    if samples and query.strip():
+        matches = match_samples(samples, query)
+        if not matches:
+            raise UserError(f"No line matches '{query.strip()}'")
+        sample = matches[index % len(matches)]
+    elif pick == "random":
+        sample = _random.choice(samples)
+    elif samples:  # the longest lines are the ones that don't fit
+        sample = samples[min(max(index, 0), len(samples) - 1)]
+    label = account.text.verse_number_format.format(chapter=sample["chapter"], verse=sample["verse_number"])
+    clips = []
+    try:
+        clips = find_clips(account.clips)
+    except Exception:  # noqa: BLE001 - no footage: a plain background
+        pass
+    background = _random.choice(clips) if clips else None
+    output = Path(tempfile.gettempdir()) / f"qtg-text-preview-{uuid.uuid4().hex[:8]}.png"
+    preview_frame(account, SampleLine(sample["arabic"], sample["translation"], label, sample["reciter"]),
+                  output, background)
+    return output, {"where": sample["where"], "count": len(samples),
+                    "matches": len(matches) if matches is not None else None}
+
+
 def resolve_make(settings: config.Settings, params: dict) -> tuple[Recitation, VideoSpec, Optional[str]]:
     """Which video to make: a random pick, or a recitation + video/verses."""
     if params.get("random"):
@@ -535,6 +824,8 @@ def resolve_make(settings: config.Settings, params: dict) -> tuple[Recitation, V
                                      settings.recitations_dir)
         if not pool:
             raise UserError("No finished videos match" + (f": {' '.join(words)}" if words else ""))
+        if params.get("background"):
+            pool = fits_background(settings, pool, params)
         history = randomizer.History(settings.history_file)
         if params.get("no_track"):
             import random as _random
@@ -545,7 +836,7 @@ def resolve_make(settings: config.Settings, params: dict) -> tuple[Recitation, V
             choice = _random.choice(allowed)
             return choice.recitation, choice.spec, None
         choice = randomizer.pick(pool, history, account,
-                                 repeat_penalty=settings.random_repeat_penalty)
+                                 repeat_chance=settings.random_repeat_chance / 100)
         return choice.recitation, choice.spec, choice.key
 
     recitation = get_recitation(settings, params["rid"])
@@ -762,7 +1053,7 @@ def stats(settings: config.Settings, account: str) -> dict:
     library_ = Library(settings.recitations_dir)
     pool = randomizer.candidates(library_.recitations(), settings.recitations_dir)
     history = randomizer.History(settings.history_file)
-    weights = randomizer.weights(pool, history, account, settings.random_repeat_penalty)
+    weights = randomizer.weights(pool, history, account, settings.random_repeat_chance / 100)
     total = sum(weights) or 1
     items = [{"key": c.key, "reciter": c.recitation.reciter, "surah": c.recitation.chapter.name,
               "chapter": c.recitation.chapter.number, "label": c.spec.verses_label,

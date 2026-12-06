@@ -327,7 +327,7 @@ def format_minutes(seconds: float) -> str:
     return f"{round(seconds / 60):.0f} min"
 
 
-def pick_movie_file() -> Optional[str]:
+def pick_movie_file(title: str = "Choose a movie") -> Optional[str]:
     """A native 'Open' dialog (the server runs on this computer)."""
     import tkinter
     from tkinter import filedialog
@@ -337,7 +337,7 @@ def pick_movie_file() -> Optional[str]:
     root.attributes("-topmost", True)
     try:
         chosen = filedialog.askopenfilename(
-            title="Choose a movie",
+            title=title,
             filetypes=[("Videos", "*.mp4 *.mkv *.mov *.m4v *.webm *.avi"), ("All files", "*.*")])
     finally:
         root.destroy()

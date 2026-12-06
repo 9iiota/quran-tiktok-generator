@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import tempfile
 from pathlib import Path
 
@@ -125,6 +126,88 @@ def create_app(settings: config.Settings) -> Flask:
         return jsonify(changed=[{"key": k, "old": o, "new": n} for k, o, n in done],
                        sections=settings_editor.current_values(settings, settings.file))
 
+    @app.post("/api/settings/make-defaults")
+    def settings_make_defaults():
+        from .. import settings_editor
+
+        settings_editor.save_as_defaults(settings.file)
+        return jsonify(sections=settings_editor.current_values(settings, settings.file))
+
+    @app.post("/api/settings/export")
+    def settings_export():
+        from datetime import date
+
+        from .. import settings_editor
+        from .dialogs import save_file
+
+        target = save_file("Export settings", f"qtg-settings {date.today().isoformat()}.yaml")
+        if not target:
+            return jsonify(path=None)
+        return jsonify(path=str(settings_editor.export_to(Path(target), settings.file)))
+
+    @app.post("/api/settings/import")
+    def settings_import():
+        from .. import settings_editor
+        from .dialogs import open_file
+
+        source = open_file("Import settings")
+        if not source:
+            return jsonify(path=None)
+        changes, problems = settings_editor.import_changes(Path(source), settings, settings.file)
+        return jsonify(path=source, changes=changes, problems=problems)
+
+    @app.get("/api/clip-folders")
+    def clip_folders():
+        return jsonify(service.clip_folders(settings))
+
+    @app.get("/api/clip-folder")
+    def clip_folder():
+        return jsonify(service.clip_folder_detail(settings, request.args.get("f", "")))
+
+    @app.post("/api/clip-folder/disable")
+    def clip_folder_disable():
+        data = body()
+        return jsonify(service.set_clips_disabled(settings, data.get("f", ""), list(data.get("names") or []),
+                                                  bool(data.get("disabled"))))
+
+    @app.post("/api/clip-folder/open")
+    def clip_folder_open():
+        import os
+
+        os.startfile(service.clip_folder(settings, body().get("f", "")))  # noqa: S606
+        return jsonify(ok=True)
+
+    @app.get("/media/clip-thumb")
+    def clip_thumb():
+        path = service.clip_thumb(settings, request.args.get("f", ""), request.args.get("name", ""))
+        response = send_file(path, mimetype="image/jpeg", conditional=True)
+        response.cache_control.max_age = 86400
+        return response
+
+    @app.get("/media/clip")
+    def clip_media():
+        path = service.clip_file(settings, request.args.get("f", ""), request.args.get("name", ""))
+        kinds = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+                 ".mkv": "video/x-matroska"}
+        return send_file(path, mimetype=kinds.get(path.suffix.lower(), "video/mp4"), conditional=True)
+
+    @app.post("/api/settings/preview")
+    def settings_preview():
+        data = body()
+        image, info = service.text_preview(settings, data.get("changes") or {}, data.get("account"),
+                                           data.get("pick", "longest"), int(data.get("index") or 0),
+                                           str(data.get("query") or ""))
+        try:
+            encoded = base64.b64encode(image.read_bytes()).decode("ascii")
+        finally:
+            image.unlink(missing_ok=True)
+        return jsonify(image=f"data:image/png;base64,{encoded}", **info)
+
+    @app.post("/api/recitation/open")
+    def recitation_open():
+        data = body()
+        return jsonify(path=service.open_recitation(settings, data.get("r", ""), data.get("what", "folder")))
+
     @app.get("/api/library")
     def library():
         account = settings.account(request.args.get("account")).name
@@ -196,6 +279,12 @@ def create_app(settings: config.Settings) -> Flask:
     @app.post("/api/make")
     def make():
         return jsonify(runner.submit(body()).to_json())
+
+    @app.post("/api/make/pick-background")
+    def make_pick_background():
+        from .harvesting import pick_movie_file
+
+        return jsonify(path=pick_movie_file("Choose a background video"))
 
     @app.get("/api/jobs")
     def jobs():

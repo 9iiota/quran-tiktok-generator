@@ -154,14 +154,44 @@ class ClipProbe:
 # --------------------------------------------------------------------------
 
 
+DISABLED_FILE = "disabled.txt"  # in a clip folder: clips (file names) never used as footage
+
+
+def disabled_clips(folder: Path) -> set[str]:
+    """The file names listed in the folder's disabled.txt (lower case)."""
+    path = folder / DISABLED_FILE
+    if not path.is_file():
+        return set()
+    return {line.strip().lower() for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")}
+
+
+def set_disabled_clips(folder: Path, names: set[str]) -> None:
+    """Write the folder's disabled.txt (removed when nothing is disabled)."""
+    path = folder / DISABLED_FILE
+    if not names:
+        path.unlink(missing_ok=True)
+        return
+    path.write_text("# Clips in this folder that are never used as background footage.\n"
+                    "# One file name per line; remove a line (or use the app) to use it again.\n"
+                    + "".join(f"{n}\n" for n in sorted(names, key=str.lower)), encoding="utf-8")
+
+
+def all_clips(folder: Path) -> list[Path]:
+    """Every video in a clip folder, disabled ones included."""
+    return [p for p in sorted(folder.iterdir()) if p.suffix.lower() in VIDEO_EXTENSIONS]
+
+
 def find_clips(folders: tuple[Path, ...]) -> list[Path]:
+    """The usable clips: every video in the folders except the disabled ones."""
     clips = []
     for folder in folders:
         if not folder.is_dir():
             raise FileNotFoundError(f"Background clip folder not found: {folder}")
-        clips += [p for p in sorted(folder.iterdir()) if p.suffix.lower() in VIDEO_EXTENSIONS]
+        disabled = disabled_clips(folder)
+        clips += [p for p in all_clips(folder) if p.name.lower() not in disabled]
     if not clips:
-        raise FileNotFoundError(f"No background clips found in: {', '.join(map(str, folders))}")
+        raise FileNotFoundError(f"No (enabled) background clips found in: {', '.join(map(str, folders))}")
     return clips
 
 

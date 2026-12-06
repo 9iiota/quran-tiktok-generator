@@ -676,7 +676,7 @@ def pick_random(settings: config.Settings, args):
         choice = random.choice(allowed)  # every other video the same chance
     else:
         choice = randomizer.pick(pool, history, account,
-                                 repeat_penalty=settings.random_repeat_penalty)
+                                 repeat_chance=settings.random_repeat_chance / 100)
     never = sum(history.count(account, c.key) == 0 for c in pool)
     excluded = sum(history.is_never(c.key) for c in pool)
     say(f"Random pick: {choice.key}", Fore.CYAN)
@@ -694,7 +694,7 @@ def cmd_stats(settings: config.Settings, args) -> int:
     pool = randomizer.candidates(library.find(args.words), settings.recitations_dir)
     history = randomizer.History(settings.history_file)
     account = settings.account(args.account).name
-    weights = randomizer.weights(pool, history, account, settings.random_repeat_penalty)
+    weights = randomizer.weights(pool, history, account, settings.random_repeat_chance / 100)
     total = sum(weights) or 1
     counts = [history.count(account, c.key) for c in pool]
     excluded = [c for c in pool if history.is_never(c.key)]

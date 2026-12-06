@@ -9,6 +9,7 @@ settings.yaml.bak.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 from dataclasses import dataclass, field, fields
@@ -36,6 +37,7 @@ class Setting:
     nullable: bool = False  # "off" allowed (written as null)
     unit: str = ""
     null_label: str = "off"  # how an empty value is shown
+    fmt: str = ""  # colours: "rgb" = "rgb(r, g, b)" text, "list" = [r, g, b]
 
     @property
     def key(self) -> str:
@@ -104,6 +106,7 @@ def schema(settings: Optional[config.Settings] = None) -> list[Section]:
             Setting(("defaults", "text", "fade"), "Text fade", "Fade in/out of every text.", "float",
                     _default(X, "fade"), minimum=0, maximum=3, unit="s"),
         ]),
+        *text_sections(settings),
         Section("Encoding & TikTok", "Quality and the header trick against muted long recitations.", [
             Setting(video + ("encoder_preset",), "Encoder preset",
                     "Slower = smaller file at the same quality, but takes longer.", "choice",
@@ -118,9 +121,10 @@ def schema(settings: Optional[config.Settings] = None) -> list[Section]:
                     _default(V, "metadata_duration_from"), minimum=1, maximum=3600, unit="s"),
         ]),
         Section("Random picks", "'Make a random video'.", [
-            Setting(("random", "repeat_penalty"), "Repeat penalty",
-                    "Every extra time a video was made makes it this many times less likely.", "float",
-                    4.0, minimum=1, maximum=100, unit="×"),
+            Setting(("random", "repeat_chance"), "Chance once made",
+                    "How likely a video made one more time is picked, compared with the least-made "
+                    "videos. 25% = 4× less likely; 0% = only once every other video caught up.",
+                    "float", 25.0, minimum=0, maximum=100, unit="%"),
         ]),
         Section("After making a video", "The review question, uploading and the caption.", [
             Setting(("upload", "review"), "Ask what to do", "Play / upload / again / delete question (terminal).",
@@ -166,6 +170,78 @@ def schema(settings: Optional[config.Settings] = None) -> list[Section]:
     ]
 
 
+TEXT_ELEMENTS = [
+    ("arabic", "Arabic text", "The Qur'an text of each line."),
+    ("translation", "Translation", "The translation under the Arabic."),
+    ("verse_number", "Verse number", "Shown on the first line of every verse."),
+    ("reciter", "Reciter name", "Shown on the first line of the video."),
+]
+
+
+def _raw(settings: Optional[config.Settings]) -> dict:
+    path = settings.file if settings and settings.file else None
+    if not path or not path.is_file():
+        return {}
+    try:
+        return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+
+
+def font_choices(settings: Optional[config.Settings], raw: dict) -> tuple:
+    """Font files in assets/fonts, plus any font settings.yaml already uses."""
+    fonts = []
+    if settings:
+        folder = settings.root / "assets" / "fonts"
+        if folder.is_dir():
+            fonts = [f"assets/fonts/{f.name}" for f in sorted(folder.iterdir())
+                     if f.suffix.lower() in (".ttf", ".otf", ".ttc")]
+    for element, *_ in TEXT_ELEMENTS:
+        used = (((raw.get("defaults") or {}).get("text") or {}).get(element) or {}).get("font")
+        if used and str(used) not in fonts:
+            fonts.append(str(used))
+    return tuple(fonts)
+
+
+def text_sections(settings: Optional[config.Settings]) -> list[Section]:
+    """Fonts, sizes, positions and colours of the texts in the video."""
+    raw = _raw(settings)
+    fonts = font_choices(settings, raw)
+    text = ("defaults", "text")
+    sections = []
+    for element, title, help_text in TEXT_ELEMENTS:
+        path = text + (element,)
+        sections.append(Section(title, help_text, [
+            Setting(path + ("enabled",), "Show", "Off = left out of every video.", "bool", True),
+            Setting(path + ("font",), "Font", "A font file in assets/fonts.", "choice", None, choices=fonts),
+            Setting(path + ("size",), "Font size", "", "int", None, minimum=6, maximum=200, unit="px"),
+            Setting(path + ("width",), "Text box width",
+                    "Lines wrap at this width (1 = the full video width).", "float", None,
+                    minimum=0.1, maximum=1),
+            Setting(path + ("y",), "Position from the top", "Top of the text: 0 = top of the video, 1 = bottom.",
+                    "float", None, minimum=0, maximum=1),
+            Setting(path + ("color",), "Colour", "Empty = the theme's text colour.", "color", None,
+                    nullable=True, null_label="theme colour", fmt="rgb"),
+        ]))
+    sections[2].settings.append(Setting(
+        text + ("verse_number_format",), "Format", "Fields: {chapter} {verse}.", "text",
+        _default(config.TextSettings, "verse_number_format")))
+    themes = tuple(raw.get("themes") or {}) or ("dark", "light")
+    colours = [Setting(("defaults", "theme"), "Theme", "Which theme below new videos use.", "choice", "dark",
+                       choices=themes)]
+    for theme in themes:
+        name = theme.capitalize()
+        colours += [
+            Setting(("themes", theme, "text_color"), f"{name}: text colour", "", "color", None, fmt="rgb"),
+            Setting(("themes", theme, "shadow_color"), f"{name}: shade colour",
+                    "A layer over the footage that keeps the text readable.", "color", None, fmt="list"),
+            Setting(("themes", theme, "shadow_opacity"), f"{name}: shade strength",
+                    "0 = no shade, 1 = the footage can't be seen.", "float", None, minimum=0, maximum=1),
+        ]
+    sections.append(Section("Colours", "Themes: the text colour and the shade over the footage.", colours))
+    return sections
+
+
 def all_settings(settings: Optional[config.Settings] = None) -> dict[str, Setting]:
     return {s.key: s for section in schema(settings) for s in section.settings}
 
@@ -196,14 +272,63 @@ def _get(data: Any, path: tuple[str, ...]) -> tuple[bool, Any]:
     return True, data
 
 
+DEFAULTS_NAME = "settings.defaults.yaml"
+
+
+def defaults_file(path: Path = config.SETTINGS_FILE) -> Path:
+    """The saved defaults that 'reset' goes back to (next to settings.yaml)."""
+    return path.with_name(DEFAULTS_NAME)
+
+
+def saved_defaults(settings: Optional[config.Settings], path: Path = config.SETTINGS_FILE) -> dict[str, Any]:
+    """{key: default} from settings.defaults.yaml; settings it doesn't have keep the built-in default."""
+    file = defaults_file(path)
+    if not file.is_file():
+        return {}
+    try:
+        raw = yaml.safe_load(file.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+    result = {}
+    for key, setting in all_settings(settings).items():
+        present, value = _get(raw, setting.path)
+        if present and setting.path != ("default_account",):
+            result[key] = value
+    return result
+
+
+def save_as_defaults(path: Path = config.SETTINGS_FILE) -> Path:
+    """Make the current settings.yaml what 'reset to default' goes back to."""
+    file = defaults_file(path)
+    file.write_text("# What 'reset to default' in the app (and 'settings --reset') goes back to.\n"
+                    "# A copy of settings.yaml; 'Make these the defaults' in the app overwrites it.\n\n"
+                    + path.read_text(encoding="utf-8"), encoding="utf-8")
+    return file
+
+
+def default_for(setting: Setting, saved: dict[str, Any]) -> tuple[bool, Any]:
+    """(has a default, the default): the saved one, else the built-in one."""
+    if setting.key in saved:
+        return True, saved[setting.key]
+    return setting.has_default, setting.default
+
+
+def same_value(setting: Setting, value: Any, default: Any) -> bool:
+    if isinstance(value, (list, tuple)) or isinstance(default, (list, tuple)):
+        return list(value or []) == list(default or [])
+    return dataclasses.replace(setting, default=default).is_default(value)
+
+
 def current_values(settings: config.Settings, path: Path = config.SETTINGS_FILE) -> list[dict]:
     """Every editable setting with its value (or default) and accounts that override it."""
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     accounts = raw.get("accounts") or {}
+    saved = saved_defaults(settings, path)
     result = []
     for section in schema(settings):
         items = []
         for s in section.settings:
+            has_default, default = default_for(s, saved)
             present, value = _get(raw, s.path)
             overridden = []
             if s.path[0] == "defaults":
@@ -213,9 +338,10 @@ def current_values(settings: config.Settings, path: Path = config.SETTINGS_FILE)
                           "value": value if present else s.default, "in_file": present,
                           "choices": list(s.choices), "min": s.minimum, "max": s.maximum,
                           "nullable": s.nullable, "unit": s.unit, "null_label": s.null_label,
-                          "default": s.default if s.has_default else None,
-                          "has_default": s.has_default,
-                          "is_default": s.has_default and s.is_default(value if present else s.default),
+                          "fmt": s.fmt,
+                          "default": default if has_default else None,
+                          "has_default": has_default,
+                          "is_default": has_default and same_value(s, value if present else s.default, default),
                           "overridden_by": overridden})
         result.append({"title": section.title, "help": section.help, "settings": items})
     return result
@@ -259,6 +385,11 @@ def coerce(setting: Setting, value: Any) -> Any:
         if setting.maximum is not None and number > setting.maximum:
             raise config.ConfigError(f"{setting.label}: at most {setting.maximum:g}")
         return number
+    if setting.kind == "color":
+        rgb = parse_color(value)
+        if rgb is None:
+            raise config.ConfigError(f"{setting.label}: use a colour like #ffcc00 or rgb(255, 204, 0)")
+        return list(rgb) if setting.fmt == "list" else f"rgb({rgb[0]}, {rgb[1]}, {rgb[2]})"
     if setting.kind == "choice":
         if str(value) not in [str(c) for c in setting.choices]:
             raise config.ConfigError(f"{setting.label}: choose one of {', '.join(map(str, setting.choices))}")
@@ -266,7 +397,34 @@ def coerce(setting: Setting, value: Any) -> Any:
     return str(value)
 
 
+def parse_color(value: Any) -> Optional[tuple[int, int, int]]:
+    """#rrggbb, rgb(r, g, b), 'r, g, b' or [r, g, b] -> (r, g, b)."""
+    if isinstance(value, (list, tuple)):
+        parts = list(value)
+    else:
+        text = str(value).strip().lower()
+        hex_match = re.fullmatch(r"#?([0-9a-f]{6})", text)
+        if hex_match:
+            h = hex_match.group(1)
+            return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        match = re.fullmatch(r"(?:rgb\()?\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)?", text)
+        if not match:
+            return None
+        parts = list(match.groups())
+    try:
+        rgb = tuple(int(p) for p in parts)
+    except (TypeError, ValueError):
+        return None
+    if len(rgb) != 3 or not all(0 <= c <= 255 for c in rgb):
+        return None
+    return rgb
+
+
 def yaml_scalar(value: Any) -> str:
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(yaml_scalar(v) for v in value) + "]"
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{k}: {yaml_scalar(v)}" for k, v in value.items()) + "}"
     if value is None:
         return "null"
     if isinstance(value, bool):
@@ -337,15 +495,28 @@ def set_in_text(text: str, path: tuple[str, ...], value: Any) -> str:
                 new.insert(0, "\n")
             lines[insert_at:insert_at] = new
             return "".join(lines)
-        if depth < len(path) - 1:
-            parent_indent = len(lines[found]) - len(lines[found].lstrip(" "))
-            start, end = found + 1, len(lines)
-            continue
         match = pattern.match(lines[found])
         old_value, comment = _split_value_comment(match.group("rest"))
-        if old_value.strip().startswith(("{", "[")) or old_value.strip() in ("|", ">"):
+        if depth < len(path) - 1:
+            if not old_value.strip().startswith("{"):
+                parent_indent = len(lines[found]) - len(lines[found].lstrip(" "))
+                start, end = found + 1, len(lines)
+                continue
+            # A one-line map like "arabic: {font: x, size: 44}": change one key inside it.
+            mapping = yaml.safe_load(old_value)
+            if depth != len(path) - 2 or not isinstance(mapping, dict):
+                raise config.ConfigError(f"{'.'.join(path)} can't be changed inside a one-line map")
+            if value is None:  # empty = not set (e.g. a colour back to the theme's)
+                mapping.pop(path[-1], None)
+            else:
+                mapping[path[-1]] = value
+            value = mapping
+        old_text = old_value.strip()
+        if old_text in ("|", ">") or (old_text.startswith(("{", "["))
+                                       and not isinstance(value, (list, tuple, dict))):
             raise config.ConfigError(f"{'.'.join(path)} is not a single value in settings.yaml")
-        new_value = " " + yaml_scalar(value)
+        gap = old_value[:len(old_value) - len(old_value.lstrip(" "))] or " "
+        new_value = (gap if isinstance(value, dict) else " ") + yaml_scalar(value)
         if comment:  # keep the comment in its column
             new_value = new_value.ljust(len(old_value)) if len(new_value) < len(old_value) else new_value + " "
         lines[found] = f"{match.group('indent')}{key}:{new_value}{comment}{match.group('nl') or ''}"
@@ -361,11 +532,65 @@ def reset_changes(settings: config.Settings, keys: Optional[list[str]] = None,
     changes = {}
     for item in (i for s in current_values(settings, path) for i in s["settings"]):
         setting = known[item["key"]]
-        if setting in targets and setting.has_default and not item["is_default"]:
-            changes[setting.key] = setting.default
-    if keys and not any(s.has_default for s in targets):
+        if setting in targets and item["has_default"] and not item["is_default"]:
+            changes[setting.key] = item["default"]
+    saved = saved_defaults(settings, path)
+    if keys and not any(default_for(s, saved)[0] for s in targets):
         raise config.ConfigError(f"{targets[0].label} has no default to reset to")
     return changes
+
+
+def import_changes(source: Path, settings: config.Settings,
+                   path: Path = config.SETTINGS_FILE) -> tuple[dict[str, Any], list[str]]:
+    """The settings from another settings file that differ from the current ones.
+
+    Only settings this editor knows are taken (accounts, paths and languages stay as
+    they are). Returns ({key: value}, [problems]) without saving anything.
+    """
+    try:
+        other = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
+        raise config.ConfigError(f"Can't read {source.name}: {error}") from None
+    if not isinstance(other, dict):
+        raise config.ConfigError(f"{source.name} is not a settings file")
+    current = {i["key"]: i for s in current_values(settings, path) for i in s["settings"]}
+    changes, problems = {}, []
+    for key, setting in all_settings(settings).items():
+        present, value = _get(other, setting.path)
+        if not present or setting.path == ("default_account",) and value not in setting.choices:
+            continue
+        try:
+            value = coerce(setting, value)
+        except config.ConfigError as error:
+            problems.append(str(error))
+            continue
+        if not same_value(setting, current[key]["value"], value):
+            changes[key] = value
+    return changes, problems
+
+
+def export_to(target: Path, path: Path = config.SETTINGS_FILE) -> Path:
+    """A copy of settings.yaml (comments and all)."""
+    target.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    return target
+
+
+def preview_settings(changes: dict[str, Any], settings: config.Settings,
+                     path: Path = config.SETTINGS_FILE) -> config.Settings:
+    """The settings with these (unsaved) changes applied; settings.yaml isn't touched."""
+    known = all_settings(settings)
+    text = path.read_text(encoding="utf-8")
+    for key, value in changes.items():
+        setting = known.get(key) or find(key, settings)
+        text = set_in_text(text, setting.path, coerce(setting, value))
+    temp = path.with_name(f".settings.preview.{id(changes)}.yaml")  # same folder: same relative paths
+    temp.write_text(text, encoding="utf-8")
+    try:
+        return config.load(temp)
+    except Exception as error:
+        raise config.ConfigError(f"Can't preview: {error}") from None
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def save(changes: dict[str, Any], settings: config.Settings,
@@ -390,7 +615,7 @@ def save(changes: dict[str, Any], settings: config.Settings,
         return []
     check = yaml.safe_load(text) or {}
     for key, _, new in done:  # the edit landed where it should
-        if _get(check, known[key].path) != (True, new):
+        if _get(check, known[key].path) not in ((True, new), (False, None) if new is None else (True, new)):
             raise config.ConfigError(f"Could not change {key} safely; settings.yaml left as it was")
     temp = path.with_name(path.name + ".new")
     temp.write_text(text, encoding="utf-8")

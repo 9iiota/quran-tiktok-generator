@@ -138,7 +138,7 @@ class Settings:
     cache_dir: Path
     history_file: Path
     imagemagick: str
-    random_repeat_penalty: float
+    random_repeat_chance: float  # percent: chance of a video made once more vs. the least made
     default_account: str
     languages: dict[str, int]
     upload: UploadSettings = field(default_factory=UploadSettings)
@@ -186,6 +186,22 @@ def build(cls, data: Any, where: str):
         raise ConfigError(f"{where}: {error}") from None
 
 
+def _repeat_chance(random_settings: dict) -> float:
+    """random.repeat_chance in percent (older files: repeat_penalty N means 100/N %)."""
+    if random_settings.get("repeat_chance") is not None:
+        chance = float(random_settings["repeat_chance"])
+    elif random_settings.get("repeat_penalty") is not None:
+        penalty = float(random_settings["repeat_penalty"])
+        if penalty < 1:
+            raise ConfigError("random.repeat_penalty must be at least 1")
+        chance = 100 / penalty
+    else:
+        chance = 25.0
+    if not 0 <= chance <= 100:
+        raise ConfigError("random.repeat_chance must be between 0 and 100 (percent)")
+    return chance
+
+
 def load(path: Path = SETTINGS_FILE) -> Settings:
     if not path.is_file():
         raise ConfigError(f"Settings file not found: {path}")
@@ -213,7 +229,7 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         output_dir=resolve(paths.get("output", "output")),
         cache_dir=resolve(paths.get("cache", ".cache")),
         history_file=resolve(paths.get("history", "random_history.json")),
-        random_repeat_penalty=float((raw.get("random") or {}).get("repeat_penalty", 4)),
+        random_repeat_chance=_repeat_chance(raw.get("random") or {}),
         imagemagick=str(raw.get("imagemagick", "auto")),
         default_account=str(raw.get("default_account", "")),
         languages=languages,

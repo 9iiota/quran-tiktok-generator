@@ -39,7 +39,10 @@ taskbar**; it starts without a terminal window). Everything the commands below
 can do, in one window:
 
 - **Make**: pick reciter → recitation → video (or other verses), account,
-  continuous footage, quick preview, keep real duration, and **Make a random
+  continuous footage, quick preview, keep real duration, a **background video,
+  this time only** (one file as the whole background from a start second,
+  without adding it to `videos.yaml`; with a random pick, only videos short
+  enough for it are picked), and **Make a random
   video** with the same "least made first" chances (or **Don't track**). Renders
   run in the background with a progress bar; queue several at once. **Cancel**
   on a video's card removes it from the queue, or stops it (within a second, or
@@ -51,7 +54,10 @@ can do, in one window:
   random history** switch is on for random picks and off for videos you chose.
   Nothing plays or pops up by itself.
 - **Library**: every recitation with a status dot (green = ready, amber = no
-  markers yet, red = problem). **Lines & markers** edits `chapter.csv` next to
+  markers yet, red = problem). **Files** opens the recitation's folder in
+  Explorer, or `chapter.csv`, `Markers.csv` or the audio in their own app;
+  **Reload files** reads them again after you changed them outside the app
+  (the Make page and failed renders have a folder button too). **Lines & markers** edits `chapter.csv` next to
   each line's marker time: split (copies the line below for you to trim), move,
   delete, play a line's audio, auto-number verses, and a warning when markers
   and lines don't match. **Videos** edits `videos.yaml` as forms. **Check** runs
@@ -125,8 +131,12 @@ without a list counts as one video of the whole recitation). Search words narrow
 it down: `make --random luhaidan` only picks Muhammad Al-Luhaidan videos.
 
 It keeps count per account in `random_history.json`, so the videos even out over
-time: every extra time a video was made makes it 4× less likely than the
-least-made videos (`random: repeat_penalty:` in `settings.yaml`). A pick is
+time: a video made one more time than the least-made videos has **25%** of their
+chance (4× less likely), two more times 6.25%, and so on. Change it with **Chance
+once made** on the Settings page, `python -m qtg settings repeat_chance 0`, or
+`random: repeat_chance:` in `settings.yaml`. **0%** means strictly in turn: a
+video is only picked again once every other video has been made as often (videos
+set to "never pick" don't count). **100%** ignores the history. A pick is
 counted once, when you keep the video: deleting it with `d` doesn't count, `a`
 (new footage) doesn't count twice, and `--dry-run` never counts.
 `python -m qtg stats` shows the counts and chances (`--account`, `--list`).
@@ -247,6 +257,13 @@ In the app, the **Background clips** page does the same with a preview of every
 clip: pick a movie, click a clip to reject it, change the crop or trim it, move
 the filter sliders (instant once the movie is analyzed), then **Save** puts the
 kept clips straight into the clip folder you choose.
+
+The **Clip folders** page shows every clip in every clip folder as a still
+(made once, cached in `.cache/clip-thumbs`); hover to play it, double-click (or
+the corner button) to watch it full size, with ← → to browse and D to disable.
+Click a clip to disable it: it stays in the folder but is never used as footage
+(it's listed in that folder's `disabled.txt`; delete a line there to use it
+again, or click it again in the app). At least one clip per folder stays in use.
 
 Too much or too little? See what it would cut with `--list`, then adjust:
 `--min-motion 0.01` (only clearly moving shots), `--people 0.15` (stricter about
@@ -416,6 +433,21 @@ using it), how many clips are long enough for the value you're typing (and the
 footage speed), updated live; `python -m qtg settings min_clip_duration` prints
 the same. Clip lengths are measured once (in the background, with progress) and
 cached.
+
+The texts are on that page too: per element (Arabic, translation, verse
+number, reciter name) whether it's shown, its font, size, text box width,
+position and colour, the verse number format, and the theme colours and shade.
+A **Text preview** next to them renders one frame with the values on the page
+(saved or not), starting at the longest line in the library (or search a
+verse: `2:255`, `maryam 93`, `luhaidan baqarah`), so you can see
+whether the Arabic fits before making a video. **Reset to default** (per
+setting, or **Reset all**) goes back to `settings.defaults.yaml`; **Make these
+the defaults** overwrites that file with the current settings. Settings it
+doesn't have reset to the built-in defaults. **Export…** saves a copy of
+`settings.yaml` wherever you like; **Import…** reads such a file and puts every
+setting of this page that differs into the form as unsaved changes, to review
+(and preview) before **Save settings**. Accounts, paths and languages are never
+imported.
 **↺** next to a setting (or **Reset all to defaults**) puts the built-in default
 back in the form; press **Save settings** to keep it.
 
