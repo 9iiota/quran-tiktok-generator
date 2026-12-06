@@ -20,6 +20,7 @@ from typing import Optional
 import numpy as np
 
 from .. import config, harvest
+from ..ffmpeg import ffmpeg
 from .service import UserError
 
 CLIP_ROOT = Path("assets") / "background_clips"
@@ -209,7 +210,7 @@ class HarvestManager:
                 return target
             target.parent.mkdir(parents=True, exist_ok=True)
             temp = target.with_name(target.stem + ".tmp.mp4")
-            command = ["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", str(path),
+            command = [ffmpeg(), "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", str(path),
                        "-t", f"{end - start:.3f}", "-map", "0:v:0", "-an", "-sn", "-dn",
                        "-map_chapters", "-1", "-vf", f"scale=-2:{height},format=yuv420p",
                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "27" if height == 360 else "23",

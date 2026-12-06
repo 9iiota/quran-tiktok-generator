@@ -20,6 +20,7 @@ from typing import Any, Optional
 import yaml
 
 from .. import config, pipeline, randomizer, timecode
+from ..ffmpeg import ffmpeg
 from ..library import (ARABIC_COLUMN, LINES_FILE, TIMING_KEYS, VERSE_COLUMN, VIDEOS_FILE,
                        Library, Recitation, VideoSpec, parse_verses)
 from ..timeline import check_alignment
@@ -679,7 +680,7 @@ def clip_thumb(settings: config.Settings, folder_id: str, name: str) -> Path:
         temp = target.with_name(target.stem + ".tmp.jpg")
         for at in ("0.5", "0"):  # a clip shorter than half a second: its first frame
             result = subprocess.run(
-                ["ffmpeg", "-v", "error", "-y", "-ss", at, "-i", str(path), "-frames:v", "1",
+                [ffmpeg(), "-v", "error", "-y", "-ss", at, "-i", str(path), "-frames:v", "1",
                  "-vf", "scale=320:-2", "-q:v", "5", str(temp)],
                 capture_output=True, text=True, encoding="utf-8", errors="replace")
             if result.returncode == 0 and temp.is_file() and temp.stat().st_size:
