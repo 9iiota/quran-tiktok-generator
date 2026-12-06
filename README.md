@@ -21,8 +21,8 @@ You need [Python 3.10+](https://www.python.org/downloads/) and
 the text). FFmpeg comes with the Python packages.
 
 ```powershell
-git clone https://github.com/9iiota/quranic-tiktoks-generator.git
-cd quranic-tiktoks-generator
+git clone https://github.com/9iiota/quran-tiktok-generator.git
+cd quran-tiktok-generator
 python -m venv .venv
 .venv\Scripts\activate
 pip install -e .
@@ -538,7 +538,7 @@ split the translation by hand (the full translation is put on the first line).
 ## History: v1
 
 This is version 2, a rewrite. The original version is kept at the
-[`v1-final`](https://github.com/9iiota/quranic-tiktoks-generator/tree/v1-final) tag.
+[`v1-final`](https://github.com/9iiota/quran-tiktok-generator/tree/v1-final) tag.
 Compared to v1:
 
 Fixed:

@@ -34,7 +34,7 @@ dev = ["pytest"]
 qtg = "qtg.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/9iiota/quranic-tiktoks-generator"
+Homepage = "https://github.com/9iiota/quran-tiktok-generator"
 
 # The app reads its data (assets/, settings.yaml) from the folder it was cloned
 # to, so install it from a clone with 'pip install -e .', not from PyPI.
