@@ -7,6 +7,7 @@ import time
 import pytest
 
 from qtg import config, harvest
+from qtg.ffmpeg import ffmpeg
 from qtg.gui.server import create_app
 from tests.test_harvest import make_analysis
 
@@ -14,7 +15,7 @@ from tests.test_harvest import make_analysis
 @pytest.fixture(scope="module")
 def movie(tmp_path_factory):
     path = tmp_path_factory.mktemp("movies") / "Test Film.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+    subprocess.run([ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i",
                     "testsrc2=size=320x180:rate=24:duration=12", "-pix_fmt", "yuv420p", str(path)],
                    check=True)
     return path

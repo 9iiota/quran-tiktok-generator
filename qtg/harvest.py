@@ -36,6 +36,7 @@ from typing import Callable, Optional
 import numpy as np
 
 from .config import HarvestSettings
+from .ffmpeg import ffmpeg, ffprobe
 
 ANALYSIS_VERSION = 4
 GRID_PER_SECOND = 4  # motion and CLIP samples per second
@@ -166,8 +167,10 @@ class VideoInfo:
 
 
 def probe(movie: Path) -> VideoInfo:
+    if ffprobe() is None:
+        return probe_without_ffprobe(movie)
     result = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+        [ffprobe(), "-v", "error", "-select_streams", "v:0", "-show_entries",
          "stream=width,height,avg_frame_rate,r_frame_rate:format=duration", "-of", "json",
          str(movie)],
         capture_output=True, text=True, encoding="utf-8")
@@ -185,6 +188,21 @@ def probe(movie: Path) -> VideoInfo:
     fps = rate(stream.get("avg_frame_rate")) or rate(stream.get("r_frame_rate")) or 24.0
     return VideoInfo(fps=fps, width=int(stream["width"]), height=int(stream["height"]),
                      duration=float(data["format"]["duration"]))
+
+
+def probe_without_ffprobe(movie: Path) -> VideoInfo:
+    """probe() with the ffmpeg pip installs, which comes without ffprobe."""
+    from moviepy.video.io.ffmpeg_reader import ffmpeg_parse_infos
+
+    try:
+        info = ffmpeg_parse_infos(str(movie))
+    except (IOError, OSError) as error:
+        raise ValueError(f"Can't read {movie.name}: {error}") from error
+    if not info.get("video_found"):
+        raise ValueError(f"{movie.name} has no video")
+    width, height = info["video_size"]
+    return VideoInfo(fps=float(info.get("video_fps") or 24.0), width=int(width),
+                     height=int(height), duration=float(info["duration"]))
 
 
 def cache_path(cache_dir: Path, movie: Path, settings: HarvestSettings) -> Path:
@@ -268,7 +286,7 @@ def _measure(movie: Path, settings: HarvestSettings, scorer: Optional["ClipScore
     step = max(1, round(info.fps / GRID_PER_SECOND))
     width, height = DECODE_SIZE
     frame_bytes = width * height * 3
-    command = ["ffmpeg", "-v", "error", "-hwaccel", "auto", "-i", str(movie), "-map", "0:v:0",
+    command = [ffmpeg(), "-v", "error", "-hwaccel", "auto", "-i", str(movie), "-map", "0:v:0",
                "-vf", f"scale={width}:{height}:flags=area", "-f", "rawvideo",
                "-pix_fmt", "rgb24", "-"]
     errors = tempfile.TemporaryFile()
@@ -933,7 +951,7 @@ def export(movie: Path, analysis: Analysis, pieces: list[Piece], folder: Path, n
         if box:
             filters.append(f"crop={box[1]}:{analysis.height}:{box[0]}:0")
         filters.append("format=yuv420p")
-        command = ["ffmpeg", "-v", "error", "-y", "-ss", f"{piece.start:.3f}", "-i", str(movie),
+        command = [ffmpeg(), "-v", "error", "-y", "-ss", f"{piece.start:.3f}", "-i", str(movie),
                    "-t", f"{piece.duration:.3f}", "-map", "0:v:0", "-an", "-sn", "-dn",
                    "-map_chapters", "-1", "-map_metadata", "-1",
                    "-vf", ",".join(filters), "-c:v", "libx264", "-preset", "fast",
