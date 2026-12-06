@@ -74,3 +74,23 @@ def test_random_skips_unfinished_recitations(settings):
     assert randomizer.candidates(library.recitations(), settings.recitations_dir) == []  # no markers
     write_markers(folder_of(settings), (0, 4, 8, 12))
     assert len(randomizer.candidates(library.recitations(), settings.recitations_dir)) == 1
+
+
+@pytest.mark.parametrize("markers", [(0, 4, 8, 12), (0, 4, 8)], ids=["end marker", "no end marker"])
+def test_missing_audio_is_something_to_add_not_an_error(settings, capsys, markers):
+    # A fresh clone has the text and markers of every recitation but no audio.
+    cli.cmd_make(settings, cli.parser().parse_args(["make", "fatihah", "--no-input"]))
+    folder = folder_of(settings)
+    write_markers(folder, markers)
+    (folder / "audio.mp3").unlink()
+
+    report = pipeline.check(settings, Recitation(folder))
+    assert report.errors == []
+    assert report.ok
+    assert any("No audio file" in item for item in report.missing)
+
+    args = cli.parser().parse_args(["check", "fatihah"])
+    assert cli.cmd_check(settings, args) == 0
+    out = capsys.readouterr().out
+    assert "0 with errors, 1 still need audio or footage" in out
+    assert "to add: No audio file" in out
