@@ -3,7 +3,8 @@
 Makes vertical videos (TikTok, Reels, Shorts) of Qur'an recitations: the Arabic
 text, a translation, the verse number and the reciter's name, timed to the
 recitation, over background footage of your choice.
-See the results on [@quran_2_listen](https://www.tiktok.com/@quran_2_listen).
+See the results on [@quran_2_listen](https://www.tiktok.com/@quran_2_listen)
+and [@heartfeltrecitations](https://www.tiktok.com/@heartfeltrecitations).
 
 Everything is driven by data files: **adding a recitation or a new video never
 requires touching code.** There's a desktop app (below) and a command line.

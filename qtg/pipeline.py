@@ -230,6 +230,9 @@ class Report:
     recitation: Recitation
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    # Media you add yourself (audio, background videos) that isn't there yet. Not an
+    # error: the repository ships text and timing only, so a fresh clone has none.
+    missing: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -245,8 +248,10 @@ def check(settings: Settings, recitation: Recitation, check_text: bool = False,
             report.warnings.append(message)
     try:
         recitation.audio_path
+        has_audio = True
     except FileNotFoundError as error:
-        report.errors.append(str(error))
+        report.missing.append(str(error))
+        has_audio = False
 
     try:
         lines = recitation.lines
@@ -279,7 +284,9 @@ def check(settings: Settings, recitation: Recitation, check_text: bool = False,
         specs = []
     for spec in specs:
         if spec.background and not spec.background.is_file():
-            report.errors.append(f"video {spec.label}: background {spec.background.name} not found")
+            report.missing.append(f"video {spec.label}: background {spec.background.name} not found")
+        if len(boundaries) == len(lines) and not has_audio:
+            continue  # no end marker: the end is the audio's length, unknown without it
         try:
             if len(boundaries) == len(lines) and duration is None:
                 duration = audio_duration(recitation.audio_path)

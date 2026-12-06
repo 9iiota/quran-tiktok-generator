@@ -1017,16 +1017,17 @@ function drawCheck(tab) {
 function showReports(box, reports, onlyProblems = false) {
   const shown = onlyProblems ? reports.filter((r) => r.errors.length || r.warnings.length) : reports;
   box.innerHTML = shown.map((r) => `
-    <div class="callout ${r.errors.length ? "bad" : r.warnings.length ? "" : "ok"}" style="display:block">
+    <div class="callout ${r.errors.length ? "bad" : r.warnings.length || (r.missing || []).length ? "" : "ok"}" style="display:block">
       <b>${esc(r.title)}</b>
-      ${r.errors.length || r.warnings.length ? `<ul style="margin:8px 0 0;padding-left:18px">${r.errors.map((e) => `<li>${esc(e)}</li>`).join("")}${r.warnings.map((w) => `<li style="opacity:.85">${esc(w)}</li>`).join("")}</ul>` : " · all good"}
+      ${r.errors.length || r.warnings.length || (r.missing || []).length ? `<ul style="margin:8px 0 0;padding-left:18px">${r.errors.map((e) => `<li>${esc(e)}</li>`).join("")}${r.warnings.map((w) => `<li style="opacity:.85">${esc(w)}</li>`).join("")}${(r.missing || []).map((m) => `<li style="opacity:.7">To add: ${esc(m)}</li>`).join("")}</ul>` : " · all good"}
     </div>`).join("") || `<div class="callout ok">All ${reports.length} recitations are in order.</div>`;
 }
 
 function showCheckReports(reports) {
   const errors = reports.filter((r) => r.errors.length).length;
+  const waiting = reports.filter((r) => (r.missing || []).length).length;
   $("#modal").innerHTML = `<div class="overlay"><div class="panel dialog" style="width:760px;max-height:86vh;overflow:auto">
-    <h2>Check results</h2><p>${reports.length} recitations · ${errors} with errors</p><div id="all-out"></div>
+    <h2>Check results</h2><p>${reports.length} recitations · ${errors} with errors${waiting ? ` · ${waiting} still need audio or footage you add yourself` : ""}</p><div id="all-out"></div>
     <div class="end"><button class="btn" id="x-close">Close</button></div></div></div>`;
   showReports($("#all-out"), reports, true);
   $("#x-close").addEventListener("click", () => { $("#modal").innerHTML = ""; });

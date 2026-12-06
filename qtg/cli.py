@@ -212,14 +212,17 @@ def cmd_show(settings: config.Settings, args) -> int:
 def cmd_check(settings: config.Settings, args) -> int:
     library = Library(settings.recitations_dir)
     recitations = library.find(args.words)
-    failed = 0
+    failed = waiting = 0
     for recitation in recitations:
         report = pipeline.check(settings, recitation, check_text=args.text, fix=args.fix)
+        waiting += bool(report.missing)
         if report.errors:
             failed += 1
             fail(f"✗ {recitation.title}")
         elif report.warnings and not args.quiet:
             warn(f"! {recitation.title}")
+        elif report.missing and not args.quiet:
+            print(f"· {recitation.title}")
         elif not args.quiet:
             ok(f"✓ {recitation.title}")
         for error in report.errors:
@@ -227,8 +230,13 @@ def cmd_check(settings: config.Settings, args) -> int:
         if not args.quiet:
             for warning in report.warnings:
                 warn(f"    warning: {warning}")
-    say(f"\n{len(recitations)} checked, {failed} with errors",
-        Fore.RED if failed else Fore.GREEN)
+            for item in report.missing:
+                print(f"    to add: {item}")
+    summary = f"\n{len(recitations)} checked, {failed} with errors"
+    if waiting:
+        summary += (f", {waiting} still need audio or footage you add yourself"
+                    " (see 'What you add yourself' in the README)")
+    say(summary, Fore.RED if failed else Fore.GREEN)
     return 1 if failed else 0
 
 

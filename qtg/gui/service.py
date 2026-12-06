@@ -1103,7 +1103,8 @@ def check_all(settings: config.Settings, rid: Optional[str] = None, text: bool =
     for recitation in targets:
         report = pipeline.check(settings, recitation, check_text=text)
         reports.append({"id": recitation_id(settings, recitation), "title": recitation.title,
-                        "errors": report.errors, "warnings": report.warnings})
+                        "errors": report.errors, "warnings": report.warnings,
+                        "missing": report.missing})
     return reports
 
 
