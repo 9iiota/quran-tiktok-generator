@@ -536,6 +536,17 @@ split the translation by hand (the full translation is put on the first line).
 
 ---
 
+## Credits
+
+- Qur'an text and translations: [quran.com](https://quran.com) (fetched when a
+  recitation is created).
+- Fonts: the Arabic is set in **KFGQPC HafsEx1 Uthmanic Script** by the King Fahd
+  Glorious Qur'an Printing Complex, and the other text in **Butler** by Fabian De
+  Smet (CC BY-SA 4.0). The app's interface uses **Sk-Modernist** by Sean Kane.
+  The fonts keep their own licences; see [assets/fonts/README.md](assets/fonts/README.md).
+
+---
+
 ## History: v1
 
 This is version 2, a rewrite. The original version is kept at the
