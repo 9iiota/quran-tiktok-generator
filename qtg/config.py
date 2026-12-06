@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -15,7 +16,8 @@ from typing import Any, Optional
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-SETTINGS_FILE = ROOT / "settings.yaml"
+# QTG_SETTINGS points at another settings file (the tests use their own).
+SETTINGS_FILE = Path(os.environ.get("QTG_SETTINGS") or ROOT / "settings.yaml")
 EXAMPLE_NAME = "settings.example.yaml"  # the template a new settings.yaml starts from
 
 

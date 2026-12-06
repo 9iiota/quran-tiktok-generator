@@ -191,7 +191,7 @@ def test_analysis_survives_saving(tmp_path):
 def test_flow_motion_sees_a_pan():
     rng = np.random.default_rng(0)
     texture = (rng.random((90, 200)) * 255).astype(np.uint8)
-    import cv2
+    cv2 = pytest.importorskip("cv2")  # optional: pip install -e ".[harvest]"
 
     texture = cv2.GaussianBlur(texture, (7, 7), 2)
     before, after = texture[:, 20:180], texture[:, 24:184]  # moved 4 px left
@@ -257,7 +257,7 @@ def test_motion_everywhere_keeps_the_whole_picture():
 
 
 def test_flow_motions_per_region():
-    import cv2
+    cv2 = pytest.importorskip("cv2")  # optional: pip install -e ".[harvest]"
 
     rng = np.random.default_rng(1)
     texture = cv2.GaussianBlur((rng.random((90, 200)) * 255).astype(np.uint8), (7, 7), 2)

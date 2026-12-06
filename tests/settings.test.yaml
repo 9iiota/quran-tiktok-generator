@@ -1,0 +1,119 @@
+# Qur'an TikTok generator settings.
+# Paths are relative to this file.
+
+paths:
+  recitations: assets/surahs      # one folder per reciter, one sub-folder per recitation
+  output: output                  # rendered videos go to output/<account>/
+  cache: .cache                   # downloaded Qur'an text and clip info
+  history: random_history.json    # how often 'make --random' made each video, per account
+
+# Path to ImageMagick's magick.exe, or "auto" to find it.
+imagemagick: auto
+
+# After a video is made you're asked: [p] play [u] upload [a] again [d] delete.
+# Upload opens the TikTok upload page in the account's Brave profile (the profile
+# with the same name as the account, or set 'browser_profile:' on the account).
+# 'python -m qtg profiles' lists your Brave profiles.
+upload:
+  review: true                   # false = don't ask anything after making a video
+  autoplay: false                # true = play the video right away instead of waiting for [p]
+  beep: true                     # beep when a video is ready
+  browser: auto                  # or the full path to brave.exe
+  url: https://www.tiktok.com/tiktokstudio/upload
+  show_file: true                # also open Explorer with the video selected, to drag it in
+  copy_caption: true             # put the caption on the clipboard, ready to paste with Ctrl+V
+  # Caption made from the video's name. Fields: {surah} {chapter} {verses} {reciter}
+  caption: "{surah} ({chapter}:{verses}) - {reciter}"
+  caption_without_reciter: "{surah} ({chapter}:{verses})"   # for Unknown reciters
+
+# 'make --random': how likely a video that was made one more time (per account)
+# is to be picked, compared with the least-made videos, in percent.
+# 25 = 4x less likely; 0 = a video only comes up again once every other video has
+# been made as often; 100 = the history is ignored.
+random:
+  repeat_chance: 0
+
+# 'python -m qtg harvest': finding background clips in a movie (see README).
+harvest:
+  min_length: 2.0          # shortest clip, in seconds
+  max_length: 15.0         # longer stretches are split into several clips
+  min_motion: 0.004        # least motion (picture widths per second); higher = only clearly moving shots
+  people_threshold: 0.25   # 0-1: lower = stricter about people and animals
+  detector_threshold: 0.35 # 0-1: lower = the person detector counts less certain finds too
+  text_threshold: 0.5      # 0-1: lower = stricter about text, credits and black frames
+  dark_threshold: 20       # frames darker than this (0-255) are left out
+  crf: 18                  # quality of the cut clips (lower = better and bigger)
+
+# Used when you don't pass --account.
+default_account: quran_2_listen
+
+# Translation languages: column name in chapter.csv -> quran.com translation id.
+# Find ids at https://api.quran.com/api/v4/resources/translations
+languages:
+  en: 20    # Saheeh International
+  nl: 235   # Malak Faris Abdalsalaam
+
+themes:
+  dark:
+    text_color: "rgb(255, 255, 255)"
+    shadow_color: [0, 0, 0]
+    shadow_opacity: 0.7
+  light:
+    text_color: "rgb(0, 0, 0)"
+    shadow_color: [255, 255, 255]
+    shadow_opacity: 0.7
+
+# Every account starts from these defaults and can override any part of them.
+defaults:
+  language: en
+  theme: dark
+  clips: [assets/background_clips/anime]   # folders with background footage
+
+  video:
+    size: [576, 1024]            # width, height
+    fps: null                    # null = use the background footage's fps (max 60)
+    background_mode: video       # video = moving footage, image = one still frame per line
+    clip_speed: 1.0              # playback speed of the background footage
+    min_clip_duration: 5         # shortest piece of footage shown, in seconds
+    allow_duplicate_clips: false # false = no clip is reused until all clips have been used
+    allow_mirrored_clips: true   # randomly mirror footage horizontally
+    cut_on_lines: false          # true = new footage at every line; false = footage runs on
+                                 # across lines and verses and only changes when a clip ends
+    metadata_duration: 59        # TikTok sometimes mutes recitations over a minute: videos at least
+    metadata_duration_from: 60   # this long get this duration in their MP4 header (null = off).
+                                 # Only the header changes; the video plays at full length.
+    encoder_preset: medium       # x264 preset (ultrafast ... veryslow)
+    audio_bitrate: 192k
+
+  timing:
+    offset: -0.2                 # seconds added to every line start
+    end_offset: 0.0              # seconds added to the end of the video
+    # start_offset: -0.2         # seconds added to the start of the video (default = offset)
+
+  text:
+    fade: 0.5                    # fade in/out of every text, in seconds
+    verse_number_format: "{chapter}:{verse}"
+    # font: font file, size: font size, width: text box width as a fraction of the
+    # video width, y: top of the text as a fraction of the video height.
+    # Add 'color: "rgb(...)"' to override the theme, or 'enabled: false' to hide.
+    arabic:       {font: assets/fonts/Hafs.ttf,           size: 44, width: 0.9, y: 0.41}
+    translation:  {font: assets/fonts/Butler_Regular.otf, size: 20, width: 0.6, y: 0.49}
+    verse_number: {font: assets/fonts/Butler_Regular.otf, size: 20, width: 0.6, y: 0.75}
+    reciter:      {font: assets/fonts/Butler_Regular.otf, size: 20, width: 0.6, y: 0.20}
+
+accounts:
+  quran_2_listen:
+    clips: [assets/background_clips/anime]
+  verses_in_the_wind:
+    clips: [assets/background_clips/Ghost_of_Tsushima]
+  dutch:
+    language: nl
+    # browser_profile: Profile 3   # Brave profile name or folder (default: the account name)
+    clips: [assets/background_clips/anime]
+  recite_2_reflect:
+    clips: [assets/background_clips/Real, assets/background_clips/Real_2]
+  heartfeltrecitations:
+    clips: [assets/background_clips/anime]
+    # clips: [assets/background_clips/anime, assets/background_clips/Real, assets/background_clips/Real_2]
+  quranic_tiktoks:
+    clips: [assets/background_clips/Real, assets/background_clips/Real_2]

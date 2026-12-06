@@ -11,6 +11,7 @@ venv/
 # Your own settings and state (created on first run; settings.example.yaml is the template)
 settings.yaml
 settings.defaults.yaml
+settings.test-run.yaml*
 *.bak
 random_history.json
 gui_prefs.json
