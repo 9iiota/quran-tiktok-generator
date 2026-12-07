@@ -235,6 +235,18 @@ Settings under `upload:` in `settings.yaml`: `autoplay: true` plays the video
 right away, `beep: false` silences the beep. Turn the question off with
 `--no-review` or `review: false`; `batch` never asks.
 
+### Loudness
+
+Some recordings are much quieter or louder than others, so every video's audio is
+brought to the same loudness: **-14 LUFS**. Only the part used in the video is
+measured, and it's turned up or down by one fixed amount, so the recitation keeps
+its natural dynamics. A limiter keeps peaks from distorting. Your audio files are
+never changed.
+
+Change it with **Loudness** on the Settings page or `loudness:` under `video:` in
+`settings.yaml` (per account if you like): closer to 0 is louder, `null` turns it
+off. Videos you already made keep their old audio until you make them again.
+
 ### Long videos and TikTok muting
 
 TikTok sometimes mutes Qur'an recitations longer than a minute. Videos of 60s or

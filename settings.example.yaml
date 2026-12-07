@@ -86,6 +86,7 @@ defaults:
                                  # Only the header changes; the video plays at full length.
     encoder_preset: medium       # x264 preset (ultrafast ... veryslow)
     audio_bitrate: 192k
+    loudness: -14                # every video is made this loud, in LUFS (null = leave audio as it is)
 
   timing:
     offset: -0.2                 # seconds added to every line start
