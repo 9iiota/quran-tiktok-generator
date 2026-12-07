@@ -113,6 +113,10 @@ def schema(settings: Optional[config.Settings] = None) -> list[Section]:
                     _default(V, "encoder_preset"), choices=tuple(X264_PRESETS)),
             Setting(video + ("audio_bitrate",), "Audio quality", "Audio bitrate.", "choice",
                     _default(V, "audio_bitrate"), choices=("128k", "160k", "192k", "256k", "320k")),
+            Setting(video + ("loudness",), "Loudness",
+                    "Every video is made this loud, so quiet and loud recordings match. Closer to 0 = "
+                    "louder; -14 suits TikTok. Empty = leave the audio as it is.", "float",
+                    _default(V, "loudness"), minimum=-40, maximum=-5, nullable=True, unit="LUFS"),
             Setting(video + ("metadata_duration",), "Header duration",
                     "Duration written in the header of long videos. Empty = never change it.", "float",
                     _default(V, "metadata_duration"), minimum=1, maximum=600, nullable=True, unit="s"),

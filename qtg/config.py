@@ -61,8 +61,11 @@ class VideoSettings:
     metadata_duration_from: float = 60.0
     encoder_preset: str = "medium"
     audio_bitrate: str = "192k"
+    loudness: Optional[float] = -14.0  # LUFS every video is brought to; None = leave the audio as it is
 
     def __post_init__(self):
+        if self.loudness is not None and not -40 <= self.loudness <= -5:
+            raise ConfigError("video.loudness must be between -40 and -5 (LUFS), or null for off")
         if self.background_mode not in ("video", "image"):
             raise ConfigError("video.background_mode must be 'video' or 'image'")
         if self.clip_speed <= 0:

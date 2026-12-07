@@ -5,11 +5,13 @@ from __future__ import annotations
 import glob
 import os
 import shutil
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from . import loudness
 from .background import ClipProbe, ClipUse, Plan
 from .config import Account, TextStyle
 from .timeline import Timeline
@@ -211,8 +213,29 @@ def preview_frame(account: Account, sample: SampleLine, output: Path,
     return output
 
 
+def _audio(job: RenderJob, folder: Path, sources: list):
+    """The part of the recitation this video uses, at the account's loudness."""
+    from moviepy.editor import AudioFileClip
+
+    start, end = job.timeline.audio_start, job.timeline.audio_end
+    path, target = job.audio_path, job.account.video.loudness
+    if target is not None:
+        path = folder / "audio.wav"
+        loudness.normalize(job.audio_path, path, target, start, end)
+        start, end = 0, end - start
+    audio = AudioFileClip(str(path))
+    sources.append(audio)
+    return audio.subclip(start, min(end, audio.duration))
+
+
 def render(job: RenderJob, probe: ClipProbe) -> Path:
-    from moviepy.editor import AudioFileClip, ColorClip, CompositeVideoClip
+    # Holds the normalized audio while rendering; removed even when it fails or is cancelled.
+    with tempfile.TemporaryDirectory(prefix="qtg-", ignore_cleanup_errors=True) as folder:
+        return _render(job, probe, Path(folder))
+
+
+def _render(job: RenderJob, probe: ClipProbe, folder: Path) -> Path:
+    from moviepy.editor import ColorClip, CompositeVideoClip
 
     account = job.account
     size = account.video.size
@@ -225,9 +248,7 @@ def render(job: RenderJob, probe: ClipProbe) -> Path:
         shadow = shadow.set_opacity(account.theme.shadow_opacity)
         texts = _texts(job)
 
-        audio = AudioFileClip(str(job.audio_path))
-        sources.append(audio)
-        audio = audio.subclip(job.timeline.audio_start, min(job.timeline.audio_end, audio.duration))
+        audio = _audio(job, folder, sources)
 
         final = (
             CompositeVideoClip([background, shadow, *texts], size=size)
