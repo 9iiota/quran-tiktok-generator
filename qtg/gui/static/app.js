@@ -78,23 +78,31 @@ const ICON = {
 
 /* ------------------------------------------------------------------ themes */
 
-const THEMES = [
-  { id: "emerald", name: "Emerald", ink: "#0f1c18", accent: "#d6b46a" },
-  { id: "lapis", name: "Lapis", ink: "#0e1526", accent: "#63c7c4" },
-  { id: "terracotta", name: "Terracotta", ink: "#1d1410", accent: "#e39a62" },
-  { id: "graphite", name: "Graphite", ink: "#16181b", accent: "#c9cdd6" },
-  { id: "parchment", name: "Parchment", ink: "#efe6d4", accent: "#9a6a22" },
+// The colours of each style are in style.css.
+const STYLES = [
+  { id: "dark", name: "Dark", mode: "dark" },
+  { id: "black", name: "Black", mode: "dark" },
+  { id: "midnight", name: "Midnight", mode: "dark" },
+  { id: "pine", name: "Pine", mode: "dark" },
+  { id: "plum", name: "Plum", mode: "dark" },
+  { id: "light", name: "Light", mode: "light" },
+  { id: "mist", name: "Mist", mode: "light" },
+  { id: "sage", name: "Sage", mode: "light" },
+  { id: "blush", name: "Blush", mode: "light" },
 ];
+// A theme of an older version that no longer exists: Parchment was the light one.
+const currentStyle = () => {
+  const id = store.get("theme", "dark");
+  return STYLES.find((t) => t.id === (id === "parchment" ? "light" : id)) || STYLES[0];
+};
+const swatch = (t) => `<span class="swatch" data-theme="${t.id}" data-mode="${t.mode}"></span>`;
 
-function applyTheme(id) {
-  const theme = THEMES.find((t) => t.id === id) || THEMES[0];
-  document.documentElement.dataset.theme = theme.id;
-  const label = document.getElementById("theme-name");
-  if (label) label.textContent = `· ${theme.name}`;
-  document.querySelectorAll("#themes button").forEach((b) => b.classList.toggle("active", b.dataset.theme === theme.id));
-  return theme.id;
+function applyStyle() {
+  const style = currentStyle(), button = document.getElementById("style");
+  Object.assign(document.documentElement.dataset, { theme: style.id, mode: style.mode });
+  if (button) button.innerHTML = `${swatch(style)} ${style.name}`;
 }
-applyTheme(store.get("theme", "emerald"));  // before the first paint: no flash
+applyStyle();  // before the first paint: no flash
 
 /* Fullscreen video: in the app window, make the window itself go fullscreen too
    (in a browser this happens by itself). */
@@ -103,11 +111,33 @@ document.addEventListener("fullscreenchange", () => {
   if (api && api.set_fullscreen) api.set_fullscreen(!!document.fullscreenElement);
 });
 
-function drawThemePicker() {
-  $("#themes").innerHTML = THEMES.map((t) => `<button data-theme="${t.id}" title="${t.name}"
-    style="--sw-ink:${t.ink};--sw-accent:${t.accent}" aria-label="${t.name} theme"></button>`).join("");
-  $$("#themes button").forEach((b) => b.addEventListener("click", () => store.set("theme", applyTheme(b.dataset.theme))));
-  applyTheme(store.get("theme", "emerald"));
+function wireStyles() {
+  const button = $("#style"), list = $("#style-list");
+  const show = (open) => {
+    list.classList.toggle("hidden", !open);
+    button.setAttribute("aria-expanded", open);
+    if (open) $('[aria-checked="true"]', list).focus();
+  };
+  const draw = () => {
+    list.innerHTML = ["dark", "light"].map((mode) => `<div class="group">${mode === "dark" ? "Dark" : "Light"} styles</div>` +
+      STYLES.filter((t) => t.mode === mode).map((t) => `<button role="menuitemradio" aria-checked="${t === currentStyle()}" data-style="${t.id}">${swatch(t)} ${t.name}</button>`).join("")).join("");
+  };
+  button.addEventListener("click", () => { draw(); show(list.classList.contains("hidden")); });
+  // The menu stays open, so you can try a few.
+  list.addEventListener("click", (e) => {
+    const choice = e.target.closest("[data-style]");
+    if (!choice) return;
+    store.set("theme", choice.dataset.style);
+    applyStyle(); draw();
+    $('[aria-checked="true"]', list).focus();
+  });
+  list.addEventListener("keydown", (e) => {
+    const items = $$("button", list), step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step) { e.preventDefault(); items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus(); }
+    if (e.key === "Escape") { show(false); button.focus(); }
+  });
+  document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".style-menu")) show(false); });
+  applyStyle();
 }
 
 /* ------------------------------------------------------------------ state */
@@ -133,14 +163,14 @@ async function boot() {
   const accounts = S.state.accounts.map((a) => a.name);
   S.account = accounts.includes(store.get("account")) ? store.get("account") : S.state.default_account;
   const select = $("#account");
-  select.innerHTML = S.state.accounts.map((a) => `<option value="${esc(a.name)}">${esc(a.name)} · ${esc(a.language)}</option>`).join("");
+  select.innerHTML = S.state.accounts.map((a) => `<option value="${esc(a.name)}">${esc(a.name)} (${esc(a.language)})</option>`).join("");
   select.value = S.account;
   select.addEventListener("change", async () => {
     S.account = select.value; store.set("account", S.account);
     await loadLibrary(); render();
   });
   $$(".nav button").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
-  drawThemePicker();
+  wireStyles();
   await loadLibrary();
   go(S.view);
   pollJobs();
@@ -164,6 +194,7 @@ function go(view) {
 function render() {
   const view = $("#view");
   view.scrollTop = 0;
+  view.classList.toggle("fixed", S.view === "make");
   ({ make: renderMake, library: renderLibrary, stats: renderStats, videos: renderVideos, clips: renderClips,
      folders: renderFolders, settings: renderSettings })[S.view](view);
 }
@@ -188,12 +219,8 @@ function renderMake(view) {
   const video = recitation && m.video != null ? recitation.videos[m.video] : null;
 
   view.innerHTML = `
-    <div class="view-head rise">
-      <div><h1>Make a <em>video</em></h1></div>
-      <p>Choose a reciter, a recitation and the cut, or let the dice choose one you haven't made in a while.</p>
-    </div>
     <div class="make-grid">
-      <div class="columns rise">
+      <div class="columns">
         <div class="panel">
           <div class="panel-head"><h3>Reciter</h3><span class="count" id="c-rec"></span></div>
           <div class="col-search"><div class="search">${ICON.search}<input class="input" id="f-rec" placeholder="Search reciters"></div></div>
@@ -208,18 +235,18 @@ function renderMake(view) {
           <div class="list" id="l-vid"></div>
         </div>
       </div>
-      <div class="rise">
-        <div class="panel summary" id="summary"></div>
-        <div class="panel random-card">
-          <h4>Surprise me</h4>
-          <p>Picks a finished video, favouring the ones made least often for <b>${esc(S.account)}</b>.</p>
+      <aside class="side">
+        <div id="summary"></div>
+        <div class="random-card">
+          <h2>Random video</h2>
+          <p>Picks a finished video, favouring the ones made least often for ${esc(S.account)}.</p>
           <div class="search">${ICON.search}<input class="input" id="r-words" placeholder="Only from… (e.g. luhaidan)" value="${esc(S.random.words)}"></div>
           <label class="toggle" style="margin-top:8px"><input type="checkbox" id="r-notrack" ${S.random.noTrack ? "checked" : ""}><span class="track"></span>
             <span class="label">Don't track<small>Equal chances for every video, nothing counted</small></span></label>
-          ${bgRowMarkup(S.make.bg ? "only videos short enough" : "")}
+          ${recitation ? "" : bgRowMarkup(m.bg ? "(only videos short enough)" : "")}
           <button class="btn big" id="b-random" style="width:100%;margin-top:10px">${ICON.dice} Make a random video</button>
         </div>
-      </div>
+      </aside>
     </div>`;
 
   const recFilter = $("#f-rec");
@@ -246,7 +273,7 @@ function renderMake(view) {
 
   const own = S.library.filter((r) => r.reciter === m.reciter);
   $("#c-rcn").textContent = m.reciter ? `${own.length}` : "";
-  $("#l-rcn").innerHTML = !m.reciter ? `<div class="empty"><span class="ornament">۞</span>Pick a reciter first</div>` :
+  $("#l-rcn").innerHTML = !m.reciter ? `<div class="empty">Pick a reciter first</div>` :
     own.map((r) => {
       const state = r.problem ? "problem" : r.ready ? "ready" : r.has_lines ? "markers" : "";
       const note = r.problem ? "needs attention" : r.ready ? `${r.videos.length} video${r.videos.length === 1 ? "" : "s"}` : r.has_lines ? "no markers yet" : "new: text not fetched yet";
@@ -263,7 +290,7 @@ function renderMake(view) {
   }));
 
   $("#c-vid").textContent = recitation ? `${recitation.videos.length}` : "";
-  $("#l-vid").innerHTML = !recitation ? `<div class="empty"><span class="ornament">۞</span>Then a recitation</div>` :
+  $("#l-vid").innerHTML = !recitation ? `<div class="empty">Then a recitation</div>` :
     recitation.problem ? `<div class="empty">${esc(recitation.problem)}</div>` :
     recitation.videos.map((v) => `
       <button class="item ${v.index === m.video ? "active" : ""}" data-index="${v.index}">
@@ -288,7 +315,7 @@ function renderMake(view) {
 
 /* "Background video, this time only": one file as the whole background of the
    next video(s) made here, chosen or random. Not saved in videos.yaml. Shown in
-   the summary and in "Surprise me"; both edit the same S.make.bg. */
+   the summary, or under "Random video" while nothing is chosen. */
 function bgRowMarkup(note = "") {
   const m = S.make;
   return `<div class="field-label" style="margin-top:12px">Background video, this time only${note ? ` <span>${note}</span>` : ""}</div>
@@ -328,6 +355,25 @@ function openRecitation(rid, what = "folder", button) {
   }, button);
 }
 
+/* A still from one of the account's clips, behind the frame on the Make page.
+   Only decoration: without clips the frame just stays dark. */
+const stills = {};
+async function showStill() {
+  const account = S.account;
+  stills[account] = stills[account] || (async () => {
+    const folder = (await api("/api/clip-folders")).find((f) => f.accounts.includes(account) && f.total > f.disabled);
+    if (!folder) return null;
+    const data = await api(`/api/clip-folder?f=${enc(folder.id)}`);
+    const clips = data.clips.filter((c) => !c.disabled);
+    return clipUrl(data, clips[Math.floor(Math.random() * clips.length)], true);
+  })().catch(() => null);
+  const url = await stills[account];
+  const img = $("#f-still");
+  if (!img || !url || account !== S.account) return;
+  img.onload = () => { img.hidden = false; };
+  img.src = url;
+}
+
 /* The footage of a made video only fits that same recitation and cut. */
 function reuseApplies(m) {
   return !!(m.reuse && m.reuse.rid === m.rid &&
@@ -347,29 +393,33 @@ function renderSummary(recitation, video) {
         <span class="label">Keep real duration<small>Skip the 59s header trick for long videos</small></span></label>
     </div>`;
 
-  if (!recitation) {
-    box.innerHTML = `<div class="placeholder">Your next video<br>will appear here.</div><div class="divider"></div>${toggles}`;
-  } else {
-    const verses = m.verses || (video ? video.label : "");
-    box.innerHTML = `
-      <div class="surah-ar">${esc(recitation.arabic_name)}</div>
-      <div class="surah">${esc(recitation.surah)}</div>
-      <div class="verses">${verses ? `${recitation.chapter}:${esc(verses)}` : "choose a video"}${video && video.name && !m.verses ? ` · ${esc(video.name)}` : ""}</div>
-      <div class="reciter">${esc(recitation.reciter)}
-        <button class="link-btn" id="o-folder" title="Open this recitation's folder in Explorer">${ICON.folder} Open folder</button></div>
-      ${recitation.ready ? "" : `<div class="callout" style="margin-top:14px">${recitation.has_lines ? "This recitation has no markers yet." : "This is a new folder: its text hasn't been fetched yet."}</div>`}
-      <div class="divider"></div>
-      ${toggles}
+  const verses = recitation ? m.verses || (video ? video.label : "") : "";
+  const label = verses ? `${recitation.chapter}:${verses}` : "";
+  const name = video && video.name && !m.verses ? ` (${video.name})` : "";
+  box.innerHTML = `
+    <div class="next">
+      <div class="frame"><img id="f-still" alt="" hidden>
+        ${recitation ? `<div class="f-text"><span class="f-ar">${esc(recitation.arabic_name)}</span><span class="f-verses">${esc(label)}</span></div>` : ""}</div>
+      <div class="next-info">
+        ${recitation ? `
+          <div class="surah">${esc(recitation.surah)}</div>
+          <div class="verses">${label ? esc(label + name) : "Choose a video"}</div>
+          <div class="reciter">${esc(recitation.reciter)}</div>
+          <button class="link-btn" id="o-folder" title="Open this recitation's folder in Explorer">${ICON.folder} Open folder</button>`
+        : `<p class="prompt">Choose a reciter, a recitation and a video.</p>`}
+        ${!recitation || recitation.ready
+          ? `<button class="btn primary big" id="b-make" ${verses ? "" : "disabled"}>Make video</button>`
+          : `<button class="btn primary big" id="b-setup">Set up in library</button>`}
+      </div>
+    </div>
+    ${!recitation || recitation.ready ? "" : `<div class="callout" style="margin:14px 0 0">${recitation.has_lines ? "This recitation has no markers yet." : "This is a new folder: its text hasn't been fetched yet."}</div>`}
+    ${toggles}
+    ${recitation ? `
       <div class="row"><input class="input" id="o-verses" placeholder="Other verses, e.g. 5-9" value="${esc(m.verses)}"></div>
       ${bgRowMarkup()}
       ${reuseApplies(m) ? `<label class="toggle reuse"><input type="checkbox" id="o-reuse" ${m.reuse.on ? "checked" : ""}><span class="track"></span>
-        <span class="label">Reuse that video's footage<small>Same clips at the same moments; off = new random footage</small></span></label>` : ""}
-      <div class="actions">
-        ${recitation.ready
-          ? `<button class="btn primary big" id="b-make" ${verses ? "" : "disabled"}>${ICON.play} Make video</button>`
-          : `<button class="btn primary big" id="b-setup">Set it up in the library</button>`}
-      </div>`;
-  }
+        <span class="label">Reuse that video's footage<small>Same clips at the same moments; off = new random footage</small></span></label>` : ""}` : ""}`;
+  showStill();
 
   const remember = () => store.set("make", { reciter: m.reciter, rid: m.rid, video: m.video, continuous: m.continuous,
                                              preview: m.preview, keepDuration: m.keepDuration });
@@ -484,7 +534,7 @@ function openReview({ path, caption, title, job }) {
       <div class="review">
         <div class="stage"><video src="/media/video?path=${enc(path)}" controls preload="metadata" playsinline></video></div>
         <div class="review-side">
-          <div class="eyebrow">Review</div>
+          
           <h2>${esc(title || caption)}</h2>
           <div class="caption-box"><small>TikTok caption</small>${esc(caption || "")}</div>
           ${canCount ? `<label class="toggle" style="margin-bottom:14px"><input type="checkbox" id="rv-count" ${job.random_key ? "checked" : ""}><span class="track"></span>
@@ -594,15 +644,14 @@ async function drawRemake(path, close) {
 /* ------------------------------------------------------------------ made videos */
 
 async function renderVideos(view) {
-  view.innerHTML = `<div class="view-head rise"><div><h1>Made <em>videos</em></h1></div>
+  view.innerHTML = `<div class="view-head"><div><h1>Made videos</h1></div>
     <p>Everything in the output folder, newest first. Click one to watch, upload or delete it.</p></div>
-    <div class="panel rise"><div class="recent-list" id="recent"><div class="empty"><span class="spin" style="display:inline-block"></span></div></div></div>`;
+    <div class="panel"><div class="recent-list" id="recent"><div class="empty"><span class="spin" style="display:inline-block"></span></div></div></div>`;
   const videos = await api("/api/videos");
   $("#recent").innerHTML = videos.map((v, i) => `
     <button class="recent-item" data-i="${i}">
-      <span class="thumb">${ICON.video}</span>
-      <span><span class="cap">${esc(v.caption)}</span><br><span class="when">${esc(v.account)} · ${ago(v.made)} · ${(v.size / 1048576).toFixed(1)} MB</span></span>
-    </button>`).join("") || `<div class="empty"><span class="ornament">۞</span>No videos yet.</div>`;
+      <span class="cap">${esc(v.caption)}</span><span class="when">${esc(v.account)}, ${ago(v.made)}, ${(v.size / 1048576).toFixed(1)} MB</span>
+    </button>`).join("") || `<div class="empty">No videos yet.</div>`;
   $$("#recent .recent-item").forEach((b) => b.addEventListener("click", () => {
     const v = videos[+b.dataset.i];
     openReview({ path: v.path, caption: v.caption, title: v.caption });
@@ -613,18 +662,18 @@ async function renderVideos(view) {
 
 function renderLibrary(view) {
   view.innerHTML = `
-    <div class="view-head rise"><div><h1>The <em>library</em></h1></div>
+    <div class="view-head"><div><h1>Library</h1></div>
       <p>Every recitation folder. Fix the lines and markers, list the cuts, and check everything is in order.</p>
       <div class="spacer"></div>
       <button class="btn" id="b-arabicall">Update all Arabic</button>
       <button class="btn" id="b-checkall">Check everything</button>
       <button class="btn primary" id="b-new">${ICON.plus} New recitation</button></div>
     <div class="lib-grid">
-      <div class="panel lib-list rise">
+      <div class="panel lib-list">
         <div class="col-search"><div class="search">${ICON.search}<input class="input" id="f-lib" placeholder="Search reciter or surah" value="${esc(S.lib.filter)}"></div></div>
         <div class="list" id="l-lib"></div>
       </div>
-      <div class="panel rise" id="detail"><div class="empty" style="padding:80px"><span class="ornament">۞</span>Choose a recitation on the left</div></div>
+      <div class="panel" id="detail"><div class="empty" style="padding:80px">Choose a recitation on the left</div></div>
     </div>`;
   const draw = () => {
     const q = S.lib.filter.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -858,7 +907,7 @@ async function openUpdateAllArabic() {
   if (S.lib.dirty && !confirm("You have unsaved changes in the line editor. Continue without saving them?")) return;
   const modal = $("#modal");
   modal.innerHTML = `<div class="overlay"><div class="panel dialog all-arabic">
-    <div class="eyebrow">Update all Arabic</div><h2>Older Arabic text</h2>
+    <h2>Older Arabic text</h2>
     <div class="empty"><span class="spin" style="display:inline-block"></span><br>Checking every recitation…</div></div></div>`;
   let data;
   try { data = await api("/api/arabic/old"); }
@@ -867,7 +916,7 @@ async function openUpdateAllArabic() {
   const lines = list.reduce((n, r) => n + r.outdated, 0);
   const checks = list.reduce((n, r) => n + r.check, 0);
   modal.innerHTML = `<div class="overlay"><div class="panel dialog all-arabic">
-    <div class="eyebrow">Update all Arabic</div>
+    
     <h2>${list.length ? `${list.length} recitation${list.length === 1 ? "" : "s"} with older text` : "Everything is up to date"}</h2>
     <p>${list.length ? `${lines} lines use the older spelling${checks ? `; <b>${checks}</b> matched less well and are worth a look (use Compare)` : ""}.
       Every line gets the current Uthmani text, split exactly like your lines. Each file keeps a copy as chapter.csv.bak.` :
@@ -917,7 +966,7 @@ function openArabicCompare(d, res) {
   const markers = d.markers || [];
   $("#modal").innerHTML = `<div class="overlay"><div class="panel dialog compare">
     <div class="compare-head">
-      <div><div class="eyebrow">Update Arabic text</div><h2>${esc(d.folder)}</h2>
+      <div><h2>${esc(d.folder)}</h2>
         <p>${toChange} of ${items.length} lines get the current Uthmani text, split exactly like your lines.
           Words with <span class="chg-key old">different letters</span> are highlighted; changes in diacritics alone are not.
           ${s.check ? `<b>${s.check}</b> line${s.check === 1 ? "" : "s"} matched less well: marked <span class="badge amber">check</span>.` : ""}</p></div>
@@ -1066,7 +1115,7 @@ function newRecitationDialog() {
 /* ------------------------------------------------------------------ random history */
 
 async function renderStats(view) {
-  view.innerHTML = `<div class="view-head rise"><div><h1>Random <em>history</em></h1></div>
+  view.innerHTML = `<div class="view-head"><div><h1>Random history</h1></div>
     <p>How often each video was made for <b>${esc(S.account)}</b>. Videos made less often are more likely to be picked by "Make a random video".</p>
     <div class="spacer"></div><button class="btn" id="s-undo">${ICON.again} Undo last count</button></div>
     <div id="s-body"><div class="empty"><span class="spin" style="display:inline-block"></span></div></div>`;
@@ -1074,15 +1123,15 @@ async function renderStats(view) {
   const maxChance = Math.max(...data.buckets.map((b) => b.chance), 0.0001);
   $("#s-body").innerHTML = `
     <div class="stat-cards">
-      <div class="panel stat rise"><div class="k">Videos</div><div class="v">${data.total}</div></div>
-      <div class="panel stat rise"><div class="k">Made</div><div class="v">${data.made}<small> times</small></div></div>
-      <div class="panel stat rise"><div class="k">Never made</div><div class="v">${data.never}<small> / ${data.total - data.excluded}${data.excluded ? ` · ${data.excluded} never picked` : ""}</small></div></div>
+      <div class="panel stat"><div class="v">${data.total}</div><div class="k">videos</div></div>
+      <div class="panel stat"><div class="v">${data.made}</div><div class="k">times made</div></div>
+      <div class="panel stat"><div class="v">${data.never}</div><div class="k">never made${data.excluded ? ` (${data.excluded} more set to never pick)` : ""}</div></div>
     </div>
-    <div class="panel rise" style="margin-bottom:22px"><div class="panel-head"><h3>Chance of the next pick</h3></div>
+    <div class="panel" style="margin-bottom:22px"><div class="panel-head"><h3>Chance of the next pick</h3></div>
       <div class="buckets">${data.buckets.map((b) => `
         <div class="bucket"><span class="lbl">made ${b.count}×</span><span class="track"><i style="width:${(b.chance / maxChance) * 100}%"></i></span>
         <span class="info">${b.videos} video${b.videos === 1 ? "" : "s"} · ${(b.chance * 100).toFixed(b.chance < 0.01 ? 2 : 0)}%</span></div>`).join("")}</div></div>
-    <div class="panel rise"><div class="panel-head"><h3>Every video</h3><span class="count"></span></div>
+    <div class="panel"><div class="panel-head"><h3>Every video</h3><span class="count"></span></div>
       <div class="col-search"><div class="search">${ICON.search}<input class="input" id="s-filter" placeholder="Search" value="${esc(S.stats.filter)}"></div></div>
       <table class="stat-table" id="s-table"></table></div>`;
   const drawTable = () => {
@@ -1091,11 +1140,11 @@ async function renderStats(view) {
       .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key)).slice(0, 300);
     $("#s-table").innerHTML = items.map((i) => `<tr data-key="${esc(i.key)}" class="${i.never ? "never" : ""}">
       <td class="cnt">${i.count}×</td>
-      <td><div>${esc(i.surah)} <span style="color:var(--gold-2)">${i.chapter}:${esc(i.label)}</span>${i.name ? ` <span class="badge">${esc(i.name)}</span>` : ""}</div><div style="color:var(--faint);font-size:12.5px">${esc(i.reciter)}</div></td>
+      <td><div>${esc(i.surah)} <span style="color:var(--muted)">${i.chapter}:${esc(i.label)}</span>${i.name ? ` <span class="badge">${esc(i.name)}</span>` : ""}</div><div style="color:var(--faint);font-size:12.5px">${esc(i.reciter)}</div></td>
       <td class="chance">${i.never ? "0%" : `${(i.chance * 100).toFixed(2)}%`}</td>
       <td style="width:150px;text-align:right"><button class="btn small ${i.never ? "danger" : "ghost"}" data-never="${i.never ? 0 : 1}"
         title="${i.never ? "Let random picks choose this video again" : "Never pick this video at random (all accounts); you can still make it yourself"}">${i.never ? "Never pick ✓" : "Never pick"}</button></td>
-      <td style="width:90px;text-align:right"><button class="icon-btn" data-d="-1" title="Count one less" ${i.count ? "" : "disabled"}>−</button><button class="icon-btn" data-d="1" title="Count one more">+</button></td>
+      <td style="width:120px;text-align:right;white-space:nowrap"><button class="icon-btn" data-d="-1" title="Count one less" ${i.count ? "" : "disabled"}>−</button><button class="icon-btn" data-d="1" title="Count one more">+</button></td>
     </tr>`).join("");
     $$("#s-table [data-d]").forEach((b) => b.addEventListener("click", (e) => attempt(async () => {
       const key = b.closest("tr").dataset.key;
@@ -1205,11 +1254,11 @@ function cropOptions(crop) {
 async function renderClips(view) {
   const c = S.clips;
   view.innerHTML = `
-    <div class="view-head rise">
-      <div><h1>Background <em>clips</em></h1></div>
+    <div class="view-head">
+      <div><h1>Background clips</h1></div>
       <p>Find usable footage in a movie: still, dark, too short and text shots are left out, and so are people and animals (or the clip is cropped to the side without them).</p>
     </div>
-    <div class="panel rise harvest-movie">
+    <div class="panel harvest-movie">
       <div class="panel-head"><h3>Movie</h3></div>
       <div class="movie-row">
         <input class="input" id="h-movie" placeholder="F:\\movies\\Film\\Film.mp4  (paste a path or browse)" value="${esc(c.movie)}">
@@ -1336,12 +1385,12 @@ function drawClipsBody() {
   if (!body) return;
   if (!c.data) {
     body.innerHTML = (c.state && c.state.job && c.state.job.status === "running") ? "" :
-      `<div class="empty"><span class="ornament">۞</span>Choose a movie, then <b>Find clips</b>.</div>`;
+      `<div class="empty">Choose a movie, then <b>Find clips</b>.</div>`;
     return;
   }
   const d = c.data;
   body.innerHTML = `
-    <div class="harvest-grid rise">
+    <div class="harvest-grid">
       <aside class="harvest-side">
         <div class="panel">
           <div class="panel-head"><h3>Filters</h3><button class="btn small ghost" id="h-reset" title="Back to the settings.yaml defaults">Reset</button></div>
@@ -1586,7 +1635,7 @@ function drawClipGrid() {
   if (!grid) return;
   if (clipObserver) clipObserver.disconnect();
   grid.innerHTML = d.pieces.map((p, i) => clipMarkup(i)).join("") ||
-    `<div class="empty"><span class="ornament">۞</span>Nothing matches these filters. Try less motion or a looser people filter.</div>`;
+    `<div class="empty">Nothing matches these filters. Try less motion or a looser people filter.</div>`;
   clipObserver = new IntersectionObserver((entries) => entries.forEach((entry) => {
     const video = entry.target;
     if (entry.isIntersecting) {
@@ -1721,7 +1770,7 @@ function drawExportBox() {
 
 async function renderSettings(view) {
   S.settingsDraft = S.settingsDraft || {};
-  view.innerHTML = `<div class="view-head rise"><div><h1>Settings</h1></div>
+  view.innerHTML = `<div class="view-head"><div><h1>Settings</h1></div>
     <p>Global settings from settings.yaml. Changes apply to new videos right away; an account that sets its own value keeps it.</p>
     <div class="spacer"></div>
     <button class="btn ghost" id="set-export" title="Save a copy of settings.yaml somewhere">Export…</button>
@@ -1730,7 +1779,7 @@ async function renderSettings(view) {
     <button class="btn" id="set-reset-all">${ICON.again} Reset all to defaults</button></div>
     <div class="set-layout">
       <div id="set-body"><div class="empty"><span class="spin" style="display:inline-block"></span></div></div>
-      <aside class="panel set-preview rise" id="set-preview">
+      <aside class="panel set-preview" id="set-preview">
         <div class="panel-head"><h3>Text preview</h3><span class="count" id="pv-where"></span></div>
         <div class="pv-frame"><img id="pv-img" alt=""><div class="pv-busy hidden" id="pv-busy"><span class="spin"></span></div></div>
         <div class="pv-search"><div class="search">${ICON.search}<input class="input" id="pv-query"
@@ -1906,7 +1955,7 @@ function drawSettings(sections) {
       ${item.unit ? `<span class="unit">${esc(item.unit)}</span>` : ""}</div>`;
   };
   $("#set-body").innerHTML = `<div class="set-grid">${sections.map((s) => `
-    <div class="panel set-card rise">
+    <div class="panel set-card">
       <div class="panel-head"><h3>${esc(s.title)}</h3></div>
       ${s.help ? `<p class="set-help">${esc(s.help)}</p>` : ""}
       ${s.settings.map((item) => `
@@ -1996,13 +2045,13 @@ S.folders = { id: store.get("clipFolder", null), filter: "all", data: null, list
 async function renderFolders(view) {
   const f = S.folders;
   view.innerHTML = `
-    <div class="view-head rise">
-      <div><h1>Clip <em>folders</em></h1></div>
+    <div class="view-head">
+      <div><h1>Clip folders</h1></div>
       <p>Every background clip, folder by folder. Click a clip to disable it: it stays in the folder but is never used as footage. Click it again to use it again.</p>
     </div>
     <div class="cf-layout">
-      <div class="panel cf-list rise"><div class="panel-head"><h3>Folders</h3><span class="count" id="cf-count"></span></div><div class="list" id="cf-folders"></div></div>
-      <div class="panel cf-main rise" id="cf-main"><div class="empty"><span class="spin" style="display:inline-block"></span></div></div>
+      <div class="panel cf-list"><div class="panel-head"><h3>Folders</h3><span class="count" id="cf-count"></span></div><div class="list" id="cf-folders"></div></div>
+      <div class="panel cf-main" id="cf-main"><div class="empty"><span class="spin" style="display:inline-block"></span></div></div>
     </div>`;
   f.list = await api("/api/clip-folders");
   if (!f.list.some((x) => x.id === f.id)) f.id = (f.list.find((x) => x.accounts.length) || f.list[0] || {}).id || null;

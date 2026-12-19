@@ -7,7 +7,8 @@ licence does not cover them.
 |---|---|---|---|---|
 | `Hafs.ttf` | KFGQPC HafsEx1 Uthmanic Script | King Fahd Glorious Qur'an Printing Complex ([fonts.qurancomplex.gov.sa](http://fonts.qurancomplex.gov.sa/)) | The Arabic text | KFGQPC licence, below |
 | `Butler_Regular.otf` | Butler | Fabian De Smet ([fabiandesmet.com](https://www.fabiandesmet.com)) | Translation, verse number and reciter name | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
-| `Sk-Modernist-Regular.otf` | Sk-Modernist | Sean Kane | The app's interface only | © Sean Kane 2015. The font file includes no licence text |
+| `InstrumentSans.ttf` | Instrument Sans | The Instrument Sans Project Authors ([github.com/Instrument/instrument-sans](https://github.com/Instrument/instrument-sans)) | The app's interface | [SIL Open Font License 1.1](InstrumentSans-OFL.txt) |
+| `Sk-Modernist-Regular.otf` | Sk-Modernist | Sean Kane | Nothing by default (it can be picked for videos) | © Sean Kane 2015. The font file includes no licence text |
 
 You can use any other font: set `font:` for each text in `settings.yaml`, or
 pick one on the app's Settings page.
