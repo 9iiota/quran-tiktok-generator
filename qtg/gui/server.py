@@ -13,7 +13,7 @@ from . import service
 from .service import UserError
 
 STATIC = Path(__file__).parent / "static"
-FONTS = {"butler": "Butler_Regular.otf", "modernist": "Sk-Modernist-Regular.otf", "hafs": "Hafs.ttf"}
+FONTS = {"instrument": "InstrumentSans.ttf", "hafs": "Hafs.ttf"}
 
 
 def create_app(settings: config.Settings) -> Flask:

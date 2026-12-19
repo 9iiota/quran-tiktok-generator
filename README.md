@@ -111,7 +111,8 @@ can do, in one window:
   library** opens the video's recitation on its Lines & markers tab, scrolled to
   that video's lines (highlighted).
 
-The account selector at the bottom left applies everywhere. Saving `videos.yaml`
+The account selector at the top right applies everywhere; the menu next to it
+changes the app's style (five dark and four light ones). Saving `videos.yaml`
 from the app rewrites the file, so comments in it are not kept; edits that
 wouldn't load (a typo in the verses, a verse from another chapter) are refused
 and the file is left as it was. If the app window can't start it opens in Brave
@@ -554,7 +555,8 @@ split the translation by hand (the full translation is put on the first line).
   recitation is created).
 - Fonts: the Arabic is set in **KFGQPC HafsEx1 Uthmanic Script** by the King Fahd
   Glorious Qur'an Printing Complex, and the other text in **Butler** by Fabian De
-  Smet (CC BY-SA 4.0). The app's interface uses **Sk-Modernist** by Sean Kane.
+  Smet (CC BY-SA 4.0). The app's interface uses **Instrument Sans** (SIL Open
+  Font License).
   The fonts keep their own licences; see [assets/fonts/README.md](assets/fonts/README.md).
 
 ---

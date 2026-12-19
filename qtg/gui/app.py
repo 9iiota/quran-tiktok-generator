@@ -96,7 +96,7 @@ def run(settings: config.Settings, use_browser: bool = False, port: int = 0,
             icon = Path(__file__).parent / "static" / "icon.ico"
             api = WindowApi()
             api.attach(webview.create_window("Qur'an TikTok Generator", url, width=1440, height=920,
-                                             min_size=(1060, 700), background_color="#0b1411",
+                                             min_size=(1060, 700), background_color="#1b1c1e",
                                              js_api=api))
             webview.start(icon=str(icon) if icon.is_file() else None)
             return 0
