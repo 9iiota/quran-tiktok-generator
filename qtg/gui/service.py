@@ -977,8 +977,12 @@ def made_video_info(settings: config.Settings, relative: str) -> dict:
     index = next((i for i, s in enumerate(recitation.videos)
                   if (s.first_verse, s.last_verse, s.name) == (made["first"], made["last"], made["name"])), None)
     label = str(made["first"]) if made["first"] == made["last"] else f"{made['first']}-{made['last']}"
+    # Only videos listed in videos.yaml can come up at random, so only they can be excluded.
+    key = randomizer.video_key(recitation, recitation.videos[index], settings.recitations_dir) \
+        if index is not None else None
     info.update(made=made, rid=made["recitation"], reciter=recitation.reciter, video_index=index,
-                verses=label, title=f"{recitation.chapter.name} {label} · {recitation.reciter}")
+                verses=label, title=f"{recitation.chapter.name} {label} · {recitation.reciter}",
+                random_key=key, never=bool(key) and randomizer.History(settings.history_file).is_never(key))
     return info
 
 
