@@ -539,6 +539,7 @@ function openReview({ path, caption, title, job }) {
           <div class="caption-box"><small>TikTok caption</small>${esc(caption || "")}</div>
           ${canCount ? `<label class="toggle" style="margin-bottom:14px"><input type="checkbox" id="rv-count" ${job.random_key ? "checked" : ""}><span class="track"></span>
             <span class="label">Count in random history<small>${job.random_key ? "Random pick: counted when you keep it" : "Random picks will treat it as made once more"}</small></span></label>` : ""}
+          <div id="rv-never"></div>
           <div class="buttons">
             <button class="btn primary big wide" id="rv-upload">${ICON.upload} Upload to TikTok</button>
             ${job ? `<button class="btn" id="rv-again">${ICON.again} Again</button>` : ""}
@@ -587,6 +588,23 @@ function openReview({ path, caption, title, job }) {
   drawRemake(path, close);
 }
 
+/* "Never pick at random" for the video being reviewed: applied right away, for
+   every account, and undone the same way (also on the Random history page). */
+function drawNeverPick(info) {
+  const box = $("#rv-never");
+  if (!box || !info.random_key) return;
+  box.innerHTML = `<label class="toggle" style="margin-bottom:14px"><input type="checkbox" id="rv-never-box" ${info.never ? "checked" : ""}><span class="track"></span>
+    <span class="label">Never pick at random<small>Random videos skip it, for every account. You can still make it yourself.</small></span></label>`;
+  const input = $("#rv-never-box");
+  input.addEventListener("change", () => attempt(async () => {
+    try {
+      await api("/api/never", { body: { key: info.random_key, never: input.checked } });
+    } catch (error) { input.checked = !input.checked; throw error; }
+    toast(input.checked ? "Random videos will skip this one" : "This video can be picked at random again", "good");
+    loadLibrary();  // the Make page shows "never picked at random" next to it
+  }));
+}
+
 async function drawRemake(path, close) {
   const box = $("#rv-remake");
   let info;
@@ -597,6 +615,7 @@ async function drawRemake(path, close) {
     box.innerHTML = `<div class="remake-title">This video</div><div class="note">${esc(info.problem)}</div>`;
     return;
   }
+  drawNeverPick(info);
   const made = info.made;
   const options = [made.account, made.continuous ? "continuous" : "", made.preview ? "quick preview" : "",
                    made.keep_duration ? "real duration" : ""].filter(Boolean).join(" · ");

@@ -168,6 +168,41 @@ def test_how_a_video_was_made_saved_or_worked_out(settings):
     assert info["source"] == "saved" and info["made"] == made and info["video_index"] == 1
 
 
+def test_a_reviewed_video_can_be_set_to_never_pick(client, settings):
+    folder = settings.output_dir / "dutch"
+    folder.mkdir(parents=True)
+    video = folder / "Al-Fatihah (1.1-2) - Reciter - dutch nl 2026-11-20 10.00.00.mp4"
+    video.write_bytes(b"x")
+    made = {"recitation": RID, "first": 1, "last": 2, "name": None, "account": "dutch",
+            "continuous": False, "preview": False, "keep_duration": False}
+    _plan_file(video.with_suffix(".plan.json"), segments=1, made=made)
+    path = "dutch/" + video.name
+
+    info = client.get(f"/api/videos/info?path={path}").json
+    assert info["random_key"] and info["never"] is False
+    client.post("/api/never", json={"key": info["random_key"], "never": True})
+    assert client.get(f"/api/videos/info?path={path}").json["never"] is True
+    # the same video in the Make page's list and on the Random history page
+    assert client.get("/api/library").json[0]["videos"][0]["never"] is True
+    stats = client.get("/api/stats?account=dutch").json
+    assert next(i for i in stats["items"] if i["key"] == info["random_key"])["never"] is True
+
+    client.post("/api/never", json={"key": info["random_key"], "never": False})
+    assert client.get(f"/api/videos/info?path={path}").json["never"] is False
+
+
+def test_a_video_random_picks_cant_choose_has_no_never_pick(client, settings):
+    folder = settings.output_dir / "dutch"
+    folder.mkdir(parents=True)
+    video = folder / "Al-Fatihah (1.2-3) - Reciter - dutch nl 2026-11-20 10.00.00.mp4"  # not in videos.yaml
+    video.write_bytes(b"x")
+    made = {"recitation": RID, "first": 2, "last": 3, "name": None, "account": "dutch",
+            "continuous": False, "preview": False, "keep_duration": False}
+    _plan_file(video.with_suffix(".plan.json"), segments=1, made=made)
+    info = client.get(f"/api/videos/info?path=dutch/{video.name}").json
+    assert info["random_key"] is None and info["never"] is False
+
+
 def test_own_background_video_cut_is_recognised(settings):
     import json
     rec = settings.recitations_dir / RID
